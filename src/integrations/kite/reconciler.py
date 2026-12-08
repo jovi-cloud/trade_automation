@@ -122,6 +122,11 @@ class ReconciliationStatus:
     bars_failed_5m: int = 0
     api_calls_by_reason: dict = None
     sweep_history: tuple = ()
+    has_checked_db: bool = False
+    startup_scan_pending: bool = False
+    calendar_configured: bool = False
+    calendar_source: str | None = None
+    calendar_verified_ranges: int = 0
 
 
 def group_missing_timestamps(
@@ -196,10 +201,12 @@ class NiftyHistoricalReconciler:
         sweep_lookback_minutes=DEFAULT_SWEEP_LOOKBACK_MINUTES,
         max_sweep_history=DEFAULT_MAX_SWEEP_HISTORY,
         holidays=(),
+        calendar=None,
         replace_websocket=True,
         clock=None,
         monotonic=None,
         on_status=None,
+        discrepancy_auditor=None,
         secrets=(),
     ):
         if provider is None:
@@ -225,6 +232,8 @@ class NiftyHistoricalReconciler:
         self.lookback_days = int(lookback_days)
         self.max_pending_windows = int(max_pending_windows)
         self.max_window_hours = float(max_window_hours)
+        self._calendar = calendar
+        self._discrepancy_auditor = discrepancy_auditor
         self.batch_size = int(batch_size)
         self.max_retries = int(max_retries)
         self.backoff_base_seconds = float(backoff_base_seconds)
@@ -411,13 +420,14 @@ class NiftyHistoricalReconciler:
         existing = repo.get_historical_bars(self.SYMBOL, timeframe, start_ist, safe_end)
         by_ts = {bar.timestamp: bar for bar in existing}
 
-        missing = []
-        for bar_time in iter_expected_bar_times(
+        expected_slots = self._expected_bar_times_for_range(
             start_ist,
             safe_end,
-            holidays=effective_holidays,
             timeframe=timeframe,
-        ):
+            holidays=effective_holidays,
+        )
+        missing = []
+        for bar_time in expected_slots:
             if (bar_time + step) > safe_end:
                 continue
             existing_bar = by_ts.get(bar_time)
@@ -429,6 +439,27 @@ class NiftyHistoricalReconciler:
                 missing.append(bar_time)
 
         return tuple(missing)
+
+    def _expected_bar_times_for_range(self, start_ist, safe_end, *, timeframe, holidays):
+        if self._calendar is None:
+            return iter_expected_bar_times(
+                start_ist,
+                safe_end,
+                holidays=holidays,
+                timeframe=timeframe,
+            )
+        step = _STEP_FOR_TIMEFRAME[timeframe]
+        slots = []
+        cursor_date = start_ist.date()
+        end_date = safe_end.date()
+        while cursor_date <= end_date:
+            session = self._calendar.get_session(cursor_date)
+            if session.is_verified and session.is_trading_day:
+                for slot in session.expected_bar_times(timeframe):
+                    if slot >= start_ist and (slot + step) <= safe_end:
+                        slots.append(slot)
+            cursor_date += timedelta(days=1)
+        return tuple(slots)
 
     def scan_gaps(
         self,
@@ -518,6 +549,12 @@ class NiftyHistoricalReconciler:
         repo = self._ensure_repo()
         total_saved = 0
         outcomes = {"inserted": 0, "upgraded": 0, "skipped": 0}
+        pending_comparisons = []
+        on_upgrade = (
+            (lambda ws_bar, hist_bar: pending_comparisons.append((ws_bar, hist_bar)))
+            if self._discrepancy_auditor is not None
+            else None
+        )
         try:
             if not self._nifty_registered:
                 repo.register_instrument(
@@ -531,7 +568,13 @@ class NiftyHistoricalReconciler:
             for idx in range(0, len(bars), self.batch_size):
                 batch = bars[idx : idx + self.batch_size]
                 if hasattr(repo, "save_bars_with_outcomes"):
-                    batch_outcomes = repo.save_bars_with_outcomes(batch)
+                    if on_upgrade is not None:
+                        batch_outcomes = repo.save_bars_with_outcomes(
+                            batch,
+                            on_upgrade_comparison=on_upgrade,
+                        )
+                    else:
+                        batch_outcomes = repo.save_bars_with_outcomes(batch)
                     outcomes["inserted"] += batch_outcomes["inserted"]
                     outcomes["upgraded"] += batch_outcomes["upgraded"]
                     outcomes["skipped"] += batch_outcomes["skipped"]
@@ -546,12 +589,19 @@ class NiftyHistoricalReconciler:
                     total_saved += saved
             self._connection.commit()
         except Exception:
+            pending_comparisons.clear()
             try:
                 self._connection.rollback()
             except Exception:
                 pass
             self._close_connection()
             raise
+        if self._discrepancy_auditor is not None and pending_comparisons:
+            for ws_bar, hist_bar in pending_comparisons:
+                try:
+                    self._discrepancy_auditor.record_upgrade(ws_bar, hist_bar)
+                except Exception:
+                    pass
         return total_saved, outcomes
 
     def _reconcile_window(self, window, *, now_ist):
@@ -938,6 +988,30 @@ class NiftyHistoricalReconciler:
                     self._condition.wait(timeout=backoff)
         self._close_connection()
 
+    def notify_session_renewed(self, *, trigger_scan=True):
+        """Clear session_expired state after Kite re-authentication and wake worker."""
+        with self._lock:
+            was_expired = self.session_expired
+            has_failed = bool(self._failed_windows)
+            if not was_expired and not has_failed:
+                return False
+            self.session_expired = False
+            known = self._known_window_keys_locked()
+            while self._failed_windows:
+                failed = self._failed_windows.pop(0)
+                reset_win = replace(failed, attempts=0)
+                key = self._window_key(reset_win)
+                if key not in known and not self._is_covered_by_existing_locked(
+                    reset_win.timeframe, reset_win.start, reset_win.end
+                ):
+                    self._pending_windows.append(reset_win)
+                    known.add(key)
+            self.reconcile_healthy = True
+            if trigger_scan:
+                self._startup_scan_requested = True
+            self._condition.notify_all()
+            return True
+
     def start(self):
         with self._lock:
             if self._started:
@@ -1020,4 +1094,17 @@ class NiftyHistoricalReconciler:
                 bars_failed_5m=self.bars_failed_5m,
                 api_calls_by_reason=dict(self.api_calls_by_reason),
                 sweep_history=tuple(asdict(r) for r in self._sweep_history),
+                has_checked_db=self._has_checked_db,
+                startup_scan_pending=self._startup_scan_requested,
+                calendar_configured=self._calendar is not None,
+                calendar_source=(
+                    getattr(self._calendar, "_default_source", None)
+                    if self._calendar is not None
+                    else None
+                ),
+                calendar_verified_ranges=(
+                    len(getattr(self._calendar, "_verified_ranges", ()))
+                    if self._calendar is not None
+                    else 0
+                ),
             )

@@ -189,7 +189,7 @@ class PostgresMarketDataRepository:
             cursor.executemany(_UPSERT_BAR, rows)
         return len(rows)
 
-    def save_bars_with_outcomes(self, bars):
+    def save_bars_with_outcomes(self, bars, *, on_upgrade_comparison=None):
         """Validate, upsert bars, and classify inserted/upgraded/skipped outcomes atomically."""
         if not bars:
             return {"inserted": 0, "upgraded": 0, "skipped": 0}
@@ -203,6 +203,7 @@ class PostgresMarketDataRepository:
             by_series.setdefault((bar.symbol, bar.timeframe), []).append(bar.timestamp)
 
         prior_sources = {}
+        prior_rows = {}
         inserted = 0
         upgraded = 0
         skipped = 0
@@ -210,7 +211,7 @@ class PostgresMarketDataRepository:
             for (symbol, timeframe), timestamps in by_series.items():
                 cursor.execute(
                     """
-                    SELECT bar_time, source
+                    SELECT bar_time, source, open, high, low, close, volume, is_complete, volume_status
                     FROM market_bars
                     WHERE symbol = %s
                       AND timeframe = %s
@@ -219,8 +220,11 @@ class PostgresMarketDataRepository:
                     """,
                     (symbol, timeframe, timestamps),
                 )
-                for bar_time, source in cursor.fetchall():
-                    prior_sources[(symbol, timeframe, bar_time.astimezone(IST))] = source
+                for fetched in cursor.fetchall():
+                    key = (symbol, timeframe, fetched[0].astimezone(IST))
+                    prior_sources[key] = fetched[1]
+                    if on_upgrade_comparison is not None:
+                        prior_rows[key] = fetched
 
             for bar in bars:
                 row = (
@@ -243,11 +247,35 @@ class PostgresMarketDataRepository:
                 elif result[0]:
                     inserted += 1
                 else:
-                    prior_src = prior_sources.get(
-                        (bar.symbol, bar.timeframe, bar.timestamp.astimezone(IST))
-                    )
+                    key = (bar.symbol, bar.timeframe, bar.timestamp.astimezone(IST))
+                    prior_src = prior_sources.get(key)
                     if prior_src is not None and prior_src != bar.source:
                         upgraded += 1
+                        if (
+                            on_upgrade_comparison is not None
+                            and prior_src == "kite_websocket"
+                            and bar.source == "kite_historical"
+                        ):
+                            prior_fetched = prior_rows.get(key)
+                            if prior_fetched is not None:
+                                prior_bar = MarketBar(
+                                    symbol=bar.symbol,
+                                    exchange=bar.exchange,
+                                    timeframe=bar.timeframe,
+                                    timestamp=prior_fetched[0].astimezone(IST),
+                                    open=prior_fetched[2],
+                                    high=prior_fetched[3],
+                                    low=prior_fetched[4],
+                                    close=prior_fetched[5],
+                                    volume=prior_fetched[6],
+                                    source=prior_fetched[1] or "",
+                                    is_complete=prior_fetched[7],
+                                    volume_status=prior_fetched[8] or VOLUME_AVAILABLE,
+                                )
+                                try:
+                                    on_upgrade_comparison(prior_bar, bar)
+                                except Exception:
+                                    pass
                     else:
                         skipped += 1
         return {"inserted": inserted, "upgraded": upgraded, "skipped": skipped}

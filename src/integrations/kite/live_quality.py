@@ -260,6 +260,16 @@ class LiveFeedHealthMonitor:
             return False
         return True
 
+    def last_received_at(self, symbol):
+        """Return the latest IST received_at timestamp for symbol, or None."""
+        norm_symbol = symbol.strip().upper()
+        return self._last_received_by_symbol.get(norm_symbol)
+
+    def last_tick(self, symbol):
+        """Return the latest accepted LiveTick for symbol, or None."""
+        norm_symbol = symbol.strip().upper()
+        return self._last_tick_by_symbol.get(norm_symbol)
+
     def snapshot(self):
         return LiveFeedHealthSnapshot(
             connected=self.connected,

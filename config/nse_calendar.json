@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "exchange": "NSE",
+  "timezone": "Asia/Kolkata",
+  "default_open": "09:15:00",
+  "default_close": "15:30:00",
+  "default_source": "NSE default regular schedule (unverified template; populate with official NSE circulars)",
+  "verified_date_ranges": [],
+  "entries": []
+}
