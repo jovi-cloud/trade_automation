@@ -1,0 +1,3 @@
+symbol,timestamp,open,high,low,close,volume
+ZZCSV,2024-01-15T03:45:00Z,100,101,99,100.5,100
+ZZCSV,2024-01-15T03:50:00+00:00,100.5,102,100,101,110
