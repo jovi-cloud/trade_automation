@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96">
+  <rect width="420" height="96" rx="10" fill="#F5F7FA"/>
+  <circle cx="52.0" cy="46.0" r="23.1" fill="none" stroke="#C6A66B" stroke-width="6.8"/>
+  <line x1="57.4" y1="51.4" x2="76.5" y2="70.5" stroke="#C6A66B" stroke-width="6.8" stroke-linecap="square"/>
+  <text x="102" y="47" font-family="Manrope, Segoe UI, sans-serif" font-size="24" font-weight="600" letter-spacing="1.8" fill="#C6A66B">QORVEX</text>
+  <text x="102" y="66" font-family="Manrope, Segoe UI, sans-serif" font-size="9" font-weight="500" letter-spacing="1.5" fill="#9A7B42">AUTONOMOUS TRADING SYSTEM</text>
+</svg>

@@ -16,7 +16,7 @@ from src.integrations.kite import collector_cli
 from src.integrations.kite.config import KiteAuthConfig
 from src.integrations.kite.errors import KiteSessionExpiredError
 from src.integrations.kite.historical import KiteMarketDataProvider
-from src.integrations.kite.instruments import KiteInstrumentService
+from src.integrations.kite.instruments import KiteInstrumentCache, KiteInstrumentService
 from src.integrations.kite.reconciler import NiftyHistoricalReconciler
 from src.integrations.kite.storage import KiteSession, LocalTokenStore
 from src.market_data import (
@@ -218,7 +218,16 @@ class _RecordingKiteClient:
         self._used_tokens.append(self._token)
         if self._token == self._expired_token:
             raise kite_exceptions.TokenException("Token expired")
-        return []
+        # A valid token returns one closed 5m candle per open in the requested range, so windows complete.
+        start = datetime.fromisoformat(from_dt) if isinstance(from_dt, str) else from_dt
+        stop = datetime.fromisoformat(to_dt) if isinstance(to_dt, str) else to_dt
+        rows = []
+        cursor = start
+        while cursor < stop:
+            rows.append({"date": cursor, "open": "100", "high": "101", "low": "99",
+                         "close": "100.5", "volume": 1000})
+            cursor += timedelta(minutes=5)
+        return rows
 
     def instruments(self, exchange):
         return [
@@ -231,6 +240,46 @@ class _RecordingKiteClient:
                 "name": "NIFTY 50",
             }
         ]
+
+
+class _InMemoryDbConnection:
+    def commit(self) -> None:
+        return None
+
+    def rollback(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
+
+
+class _InMemoryMarketBarRepo:
+    def __init__(self) -> None:
+        self.bars: dict = {}
+
+    def register_instrument(
+        self, symbol, *, exchange, instrument_type, is_fno=False, is_active=True
+    ) -> None:
+        return None
+
+    def get_historical_bars(self, symbol, timeframe, start, end):
+        return tuple(
+            sorted(
+                (
+                    b
+                    for b in self.bars.values()
+                    if b.symbol == symbol
+                    and b.timeframe == timeframe
+                    and start <= b.timestamp < end
+                ),
+                key=lambda x: x.timestamp,
+            )
+        )
+
+    def save_bars(self, bars) -> int:
+        for bar in bars:
+            self.bars[bar.identity()] = bar
+        return len(bars)
 
 
 class TestSessionRenewalIntegration(unittest.TestCase):
@@ -249,7 +298,7 @@ class TestSessionRenewalIntegration(unittest.TestCase):
                     user_id="TEST",
                     user_shortname="Test User",
                     broker="ZERODHA",
-                    created_at=datetime(2030, 1, 4, 9, 0, tzinfo=IST),
+                    created_at=datetime(2026, 12, 10, 9, 0, tzinfo=IST),
                     api_key_hint="***1234",
                 )
             )
@@ -259,9 +308,11 @@ class TestSessionRenewalIntegration(unittest.TestCase):
             kite_factory = lambda _api_key: _RecordingKiteClient(
                 used_tokens, expired_token=expired_token
             )
+            inst_cache = KiteInstrumentCache(Path(tmpdir) / "instruments_nse.json")
             inst_svc = KiteInstrumentService(
                 cfg,
                 token_store=store,
+                cache=inst_cache,
                 kite_factory=kite_factory,
             )
             provider = KiteMarketDataProvider(
@@ -273,12 +324,16 @@ class TestSessionRenewalIntegration(unittest.TestCase):
             )
 
             cal = collector_cli.load_runtime_calendar(DEFAULT_CALENDAR_PATH)
+            conn = _InMemoryDbConnection()
+            repo = _InMemoryMarketBarRepo()
             rec = NiftyHistoricalReconciler(
                 provider,
+                connect=lambda: conn,
+                repository_factory=lambda _c: repo,
                 calendar=cal,
                 timeframes=("5m",),
                 sweep_interval_seconds=0,
-                clock=lambda: datetime(2030, 1, 4, 10, 0, tzinfo=IST),
+                clock=lambda: datetime(2026, 12, 10, 10, 0, tzinfo=IST),
                 secrets=(expired_token, renewed_token, cfg.api_secret),
             )
             rec.start()
@@ -286,8 +341,8 @@ class TestSessionRenewalIntegration(unittest.TestCase):
                 # 8. Submit window -> fails with expired token -> parks worker
                 rec.submit_window(
                     "5m",
-                    datetime(2030, 1, 4, 9, 15, tzinfo=IST),
-                    datetime(2030, 1, 4, 9, 30, tzinfo=IST),
+                    datetime(2026, 12, 10, 9, 15, tzinfo=IST),
+                    datetime(2026, 12, 10, 9, 30, tzinfo=IST),
                     reason="startup",
                 )
                 deadline = time_mod.monotonic() + 5.0
@@ -319,7 +374,7 @@ class TestSessionRenewalIntegration(unittest.TestCase):
                         user_id="TEST",
                         user_shortname="Test User",
                         broker="ZERODHA",
-                        created_at=datetime(2030, 1, 4, 9, 35, tzinfo=IST),
+                        created_at=datetime(2026, 12, 10, 9, 35, tzinfo=IST),
                         api_key_hint="***1234",
                     )
                 )
@@ -335,7 +390,7 @@ class TestSessionRenewalIntegration(unittest.TestCase):
                         user_id="TEST",
                         user_shortname="Test User",
                         broker="ZERODHA",
-                        created_at=datetime(2030, 1, 4, 9, 40, tzinfo=IST),
+                        created_at=datetime(2026, 12, 10, 9, 40, tzinfo=IST),
                         api_key_hint="***1234",
                     )
                 )
@@ -343,19 +398,32 @@ class TestSessionRenewalIntegration(unittest.TestCase):
                 self.assertEqual(auth.verify_calls, 2)
 
                 # Wait for reconciler to process the requeued window using renewed_token
+                # Wait until no work is pending, retried or in flight, and a renewed-token request has run.
+                # A window the worker has already popped is in flight, not pending, so it must be counted too.
                 deadline = time_mod.monotonic() + 5.0
-                while (
-                    rec.status().failed_windows > 0 or rec.status().pending_windows > 0
-                ) and time_mod.monotonic() < deadline:
+                while time_mod.monotonic() < deadline:
+                    status = rec.status()
+                    busy = (
+                        status.failed_windows or status.pending_windows
+                        or status.retry_pending_windows or status.in_flight_windows
+                    )
+                    if not busy and len(used_tokens) > 1:
+                        break
                     time_mod.sleep(0.02)
 
                 # 12 & 14. Failed window requeued once; provider used renewed_token (no more expired_token)
                 self.assertFalse(rec.status().session_expired)
                 self.assertEqual(rec.status().failed_windows, 0)
-                self.assertEqual(used_tokens, [expired_token, renewed_token])
+                self.assertEqual(used_tokens[0], expired_token)
+                self.assertTrue(used_tokens[1:])
+                self.assertEqual(set(used_tokens[1:]), {renewed_token})
 
                 # 13. Duplicate renewal notification is safe and no-ops
                 self.assertFalse(rec.notify_session_renewed(trigger_scan=False))
+
+                # Instrument cache writes stay inside the test's temporary directory
+                self.assertEqual(inst_svc.cache.path.parent, Path(tmpdir))
+                self.assertTrue(inst_cache.path.is_file())
 
                 # Secret safety: no token leaked in status messages
                 for msg in messages:

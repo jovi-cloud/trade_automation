@@ -1,0 +1,6 @@
+{
+  "origin": "RECORDED_QUOTE_TEST",
+  "session_date": "2030-01-04",
+  "underlying": "underlying.csv",
+  "options": "options.csv"
+}

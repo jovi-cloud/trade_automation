@@ -1,0 +1,79 @@
+SIMULATED TEST SESSION - NOT A MARKET-HOURS PAPER SESSION
+Observations: DETERMINISTIC TEST DATA (no live feed). Auth: labelled stub (no Kite call).
+Calendar: production config/nse_calendar.json. Units: NIFTY INDEX POINTS only.
+Session: 2026-12-07 (REGULAR)
+
+==============================================================================
+1. Startup and health assessment
+==============================================================================
+gate decision at 09:20:01 (observation 09:20): healthy=True feed_state=HEALTHY reason=None
+collector status file age: 0s (written by this script); auth: stub; db: real paper_test probe
+
+==============================================================================
+2. Healthy observation processing and signal decision
+==============================================================================
+register signal: accepted
+  bar 09:15 -> StepOutcome PROCESSED
+  bar 09:16 -> StepOutcome PROCESSED
+  bar 09:17 -> StepOutcome PROCESSED
+  bar 09:18 -> StepOutcome PROCESSED
+  bar 09:19 -> StepOutcome PROCESSED
+  bar 09:20 -> StepOutcome PROCESSED
+position after healthy bars: [('OPEN', Decimal('100.0000'), Decimal('90.0000'), Decimal('150.0000'))]
+
+==============================================================================
+3. Feed failure blocks observations
+==============================================================================
+bar 09:21 -> BLOCKED reason=FEED_STALE
+incidents: [('FEED_STALE', 'OPEN')]
+position state (preserved, no exit invented): [('RECONCILE_REQUIRED',)]
+completed trades: 0
+
+==============================================================================
+4. Recovery and reconciliation
+==============================================================================
+healthy evidence returns; reconciled bars 09:21 to 09:24 re-delivered in order
+  bar 09:21 -> PROCESSED
+  bar 09:22 -> PROCESSED
+  bar 09:23 -> PROCESSED
+  bar 09:24 -> PROCESSED
+incidents: [('FEED_STALE', 'RESOLVED')]
+events: ['ENTRY', 'RECONCILE_REQUIRED', 'RECONCILED', 'EXIT']
+
+==============================================================================
+5. Session finalisation
+==============================================================================
+finalise -> StepOutcome PROCESSED
+runner state: ('COMPLETED', 'HEALTHY', 'RECONCILED')
+
+==============================================================================
+6. Daily report (index points)
+==============================================================================
+NSE:NIFTY 50 paper report 2026-12-07 - status: FINAL
+unit: INDEX_POINTS
+Warnings:
+  - BLOCKED_OBSERVATIONS_UNAVAILABLE: blocked observations are not persisted
+Completed trades: 1 (wins 0, losses 1, breakeven 0)
+Total realised net: -10.00 pts (gross -10.00, costs 0.00)
+Average net per trade: -10.00 pts
+Gross winning: +0.00 pts; gross losing: -10.00 pts
+Max realised drawdown: 10.00 pts
+Blocked observations: unavailable (not persisted)
+Feed incidents:
+  - FEED_HEALTH/FEED_STALE RESOLVED started 2026-12-07T09:21:01+05:30 resolved 2026-12-07T09:21:01+05:30
+Recovery events:
+  - RECONCILE_REQUIRED DRYRUN-L1044-0001 at 2026-12-07T09:21:00+05:30
+  - RECONCILED DRYRUN-L1044-0001 at 2026-12-07T09:21:00+05:30
+All figures are NIFTY INDEX POINTS, not rupees. No rupee brokerage, STT, exchange, or GST charges are applied. Shadow trades only: no orders are placed.
+
+==============================================================================
+7. Daily report persisted as FINAL (disposable database only)
+==============================================================================
+persisted FINAL report: newly_written=True status=FINAL
+repeat generation: newly_written=False (idempotent)
+
+==============================================================================
+Dry-run summary
+==============================================================================
+Simulated only. Not a market-hours session. No live collector, no Kite session, no live market data.
+No broker order placed. No rupee figure. No lot size. Index points only.

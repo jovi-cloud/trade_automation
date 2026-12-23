@@ -1,0 +1,14 @@
+CAUGHT - M1 drop transition-record trigger | gap cases passed 3, failed 2
+     FAIL - G-C accept: open, RECONCILE_REQUIRED and CLOSED with EXIT in one transaction
+     FAIL - crash: IndexError: list index out of range
+CAUGHT - M2 restore the 007 event check (no transition record) | gap cases passed 0, failed 5
+     FAIL - G-A refused: orphan ABANDONED event, position opened in same transaction
+     FAIL - G-A: no position persisted
+     FAIL - G-B refused: orphan RECONCILE_REQUIRED event, position opened in same transaction
+     FAIL - G-C accept: open, RECONCILE_REQUIRED and CLOSED with EXIT in one transaction
+     FAIL - crash: IndexError: list index out of range
+CAUGHT - M3 drop duplicate counting (presence only) | gap cases passed 12, failed 3
+     FAIL - G-F refused: two RECONCILE_REQUIRED events for one transition
+     FAIL - G-G refused: RECONCILE_REQUIRED transition recorded with RECONCILED event
+     FAIL - G-G: GF1 still OPEN
+ALL MUTATIONS CAUGHT

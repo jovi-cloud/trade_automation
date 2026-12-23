@@ -1,0 +1,6 @@
+functions identical after CRLF->LF normalisation: True 5
+columns identical (raw): True
+constraints identical (raw): True
+indexes identical (raw): True
+triggers identical (raw): True
+views identical (raw): True

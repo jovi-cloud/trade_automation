@@ -1,0 +1,30 @@
+PASS - precondition: 007 present and 008 absent 
+PASS - apply 008 succeeds 
+PASS - re-apply 008 refused by precheck 
+PASS - 008 function paper_record_transition exists 
+PASS - 008 trigger is immediate AFTER INSERT OR UPDATE OF state, FOR EACH ROW, on paper_positions 
+PASS - event check body uses the transaction record 
+PASS - 008 changes no table, column, constraint, index or view 
+PASS - G-A refused: orphan ABANDONED event, position opened in same transaction 
+PASS - G-A: no position persisted 
+PASS - G-B refused: orphan RECONCILE_REQUIRED event, position opened in same transaction 
+PASS - G-C accept: open, RECONCILE_REQUIRED and CLOSED with EXIT in one transaction 
+PASS - G-C: GC1 is CLOSED 
+PASS - G-D accept: open, reconcile and abandon with incident and event in one transaction 
+PASS - G-D: GD1 is ABANDONED 
+PASS - G-E accept: OPEN -> RR -> OPEN -> RR -> CLOSED in one transaction 
+PASS - G-F setup: open GF1 in its own transaction 
+PASS - G-F refused: two RECONCILE_REQUIRED events for one transition 
+PASS - G-G refused: RECONCILE_REQUIRED transition recorded with RECONCILED event 
+PASS - G-G: GF1 still OPEN 
+PASS - G-F2 refused: orphan ENTRY event for an already-open position 
+PASS - G-F close GF1 
+PASS - G-H refused: signal key containing reserved character 
+PASS - setup: no active positions before 008 rollback 
+PASS - rollback 008 applies 
+PASS - after 008 rollback the catalog equals the pre-008 catalog exactly 
+PASS - rollback 008 re-runnable as no-op refusal 
+PASS - 008 re-applies cleanly 
+PASS - after re-apply the catalog equals the first post-008 catalog exactly 
+
+TOTAL 28  PASSED 28  FAILED 0

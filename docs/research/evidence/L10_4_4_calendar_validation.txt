@@ -1,0 +1,16 @@
+PRODUCTION CALENDAR (read-only): C:\Users\jovin\Projects\ai_trading_desk\config\nse_calendar.json
+verified_date_ranges: [{'start': '2024-01-01', 'end': '2026-12-31'}] | entries: 53
+entry types: {'REGULAR': 1, 'HOLIDAY': 45, 'SPECIAL': 4, 'MUHURAT': 3}
+weekday, verified regular          2026-12-07 type=REGULAR  trading=True verified=True open=09:15 close=15:30
+Saturday                           2026-12-12 type=WEEKEND  trading=False verified=True open=None close=None
+Sunday                             2026-12-13 type=WEEKEND  trading=False verified=True open=None close=None
+listed HOLIDAY (production)        2024-01-22 type=HOLIDAY  trading=False verified=True open=None close=None
+listed SPECIAL (production)        2024-03-02 type=SPECIAL  trading=True verified=True open=09:15 close=12:30
+after verified range               2027-01-04 type=UNKNOWN  trading=True verified=False open=09:15 close=15:30
+before verified range              2023-12-29 type=UNKNOWN  trading=True verified=False open=09:15 close=15:30
+
+SESSION BOUNDARIES on 2026-12-07 (contains):
+  09:14:59 contains=False
+  09:15:00 contains=True
+  15:29:59 contains=True
+  15:30:00 contains=False

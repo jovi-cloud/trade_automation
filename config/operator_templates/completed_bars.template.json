@@ -1,0 +1,19 @@
+{
+  "_documentation": "TEMPLATE ONLY — replace with real completed NIFTY bars. source must be kite_historical or kite_websocket (never REPLACE_WITH_APPROVED_SOURCE, never synthetic). Provide at least 12 completed bars. Timestamps must be timezone-aware ISO-8601 and must not be in the future. Remove this TEMPLATE ONLY documentation after filling.",
+  "bars": [
+    {
+      "symbol": "NIFTY 50",
+      "exchange": "NSE",
+      "timeframe": "5m",
+      "timestamp": "2030-01-04T10:00:00+05:30",
+      "open": "22000",
+      "high": "22010",
+      "low": "21990",
+      "close": "22005",
+      "volume": 1000,
+      "source": "REPLACE_WITH_APPROVED_SOURCE",
+      "is_complete": true,
+      "volume_status": "AVAILABLE"
+    }
+  ]
+}

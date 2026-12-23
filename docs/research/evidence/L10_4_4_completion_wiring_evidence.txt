@@ -1,0 +1,33 @@
+L10.4.4 COMPLETION - PRODUCTION STARTUP WIRING EVIDENCE
+
+--- production callers of the composition and CLI (src, scripts; tests excluded):
+src/monitoring/paper_health_providers.py:203:def build_paper_feed_gate(
+src/monitoring/paper_runner_cli.py:3:    python -m src.monitoring.paper_runner_cli --check
+src/monitoring/paper_runner_cli.py:6:composition (``src.monitoring.paper_runner_startup.build_paper_runner_session``), runs the startup
+src/monitoring/paper_runner_cli.py:36:    build_paper_runner_session,
+src/monitoring/paper_runner_cli.py:55:        prog="python -m src.monitoring.paper_runner_cli",
+src/monitoring/paper_runner_cli.py:78:        session = build_paper_runner_session(
+src/monitoring/paper_runner_startup.py:9:- the production feed gate (``build_paper_feed_gate``): collector status provider, auth probe,
+src/monitoring/paper_runner_startup.py:35:    build_paper_feed_gate,
+src/monitoring/paper_runner_startup.py:102:def build_paper_runner_session(
+src/monitoring/paper_runner_startup.py:146:        gate = build_paper_feed_gate(
+scripts/paper_l1044/dry_run.py:4:- the production feed gate builder (src.monitoring.paper_health_providers.build_paper_feed_gate);
+scripts/paper_l1044/dry_run.py:41:from src.monitoring.paper_health_providers import build_paper_feed_gate  # noqa: E402
+scripts/paper_l1044/dry_run.py:125:    gate = build_paper_feed_gate(
+
+--- runner constructed with a gate, outside tests (expect composition only):
+src/monitoring/paper_runner_startup.py
+scripts/paper_l1044/dry_run.py
+
+--- startup-path code sets autocommit, injects gate, and runs startup assessment:
+140:        connection.autocommit = True
+159:    runner = PostgresPaperRunner(connection, cost_model=PointCostModel(), feed_gate=gate, clock=now_fn)
+162:    decision: FeedGateDecision = gate.assess(observation_time=observed_at, now=observed_at)
+
+--- probe bounds:
+100:KITE_AUTH_PROBE_TIMEOUT_SECONDS = 10.0
+101:KITE_AUTH_VALID_TTL_SECONDS = 300.0
+102:KITE_AUTH_INVALID_TTL_SECONDS = 30.0
+
+--- no session/collector start in startup path (expect no matches):
+(none)

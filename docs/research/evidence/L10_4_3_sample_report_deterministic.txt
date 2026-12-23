@@ -1,0 +1,130 @@
+exit codes: text=0 json=0
+
+=== TEXT REPORT ===
+NSE:NIFTY 50 paper report 2025-03-03 - status: FINAL
+unit: INDEX_POINTS
+Warnings:
+  - BLOCKED_OBSERVATIONS_UNAVAILABLE: blocked observations are not persisted
+Completed trades: 3 (wins 1, losses 1, breakeven 1)
+Total realised net: +40.00 pts (gross +40.00, costs 0.00)
+Average net per trade: +13.33 pts
+Gross winning: +50.00 pts; gross losing: -10.00 pts
+Max realised drawdown: 10.00 pts
+Blocked observations: unavailable (not persisted)
+All figures are NIFTY INDEX POINTS, not rupees. No rupee brokerage, STT, exchange, or GST charges are applied. Shadow trades only: no orders are placed.
+
+=== JSON PAYLOAD ===
+{
+  "average_net_points_per_trade": "13.3333",
+  "blocked_observation_count": null,
+  "blockers": [],
+  "breakevens": 1,
+  "completed_trades": 3,
+  "events": [
+    {
+      "event_time": "2025-03-03T09:20:00+05:30",
+      "event_type": "ENTRY",
+      "signal_id": "A-sample"
+    },
+    {
+      "event_time": "2025-03-03T09:24:00+05:30",
+      "event_type": "EXIT",
+      "signal_id": "A-sample"
+    },
+    {
+      "event_time": "2025-03-03T09:30:00+05:30",
+      "event_type": "ENTRY",
+      "signal_id": "B-sample"
+    },
+    {
+      "event_time": "2025-03-03T09:35:00+05:30",
+      "event_type": "EXIT",
+      "signal_id": "B-sample"
+    },
+    {
+      "event_time": "2025-03-03T10:00:00+05:30",
+      "event_type": "ENTRY",
+      "signal_id": "C-sample"
+    },
+    {
+      "event_time": "2025-03-03T15:10:00+05:30",
+      "event_type": "EXIT",
+      "signal_id": "C-sample"
+    }
+  ],
+  "feed_state": "UNKNOWN",
+  "gross_losing_points": "-10.0000",
+  "gross_winning_points": "50.0000",
+  "incidents": [],
+  "last_processed_bar_time": "2025-03-03T15:10:00+05:30",
+  "losses": 1,
+  "max_realised_drawdown_points": "10.0000",
+  "metric_definitions": {
+    "average_net_points_per_trade": "total_net_points / completed_trades; None with no trades",
+    "blocked_observation_count": "unavailable: blocked observations are not persisted",
+    "completed_trades": "rows in paper_shadow_trades for the session",
+    "gross_losing_points": "sum of negative net_points",
+    "gross_winning_points": "sum of positive net_points",
+    "max_realised_drawdown_points": "trades ordered by (exit_time, signal_id); running net from 0; largest fall from running peak; None with no trades",
+    "open_positions": "listed with state and prices; no exit, unrealised or realised figure",
+    "total_net_points": "sum of net_points (index points)",
+    "wins_losses_breakevens": "net_points > 0, < 0, = 0 (net of paper costs)"
+  },
+  "open_positions": [],
+  "reconciliation_state": "CLEAN",
+  "report_version": 1,
+  "runner_status": "COMPLETED",
+  "session_date": "2025-03-03",
+  "signals_registered": 3,
+  "signals_undecided": 0,
+  "status": "FINAL",
+  "total_cost_points": "0.0000",
+  "total_gross_points": "40.0000",
+  "total_net_points": "40.0000",
+  "trades": [
+    {
+      "cost_points": "0.0000",
+      "direction": "LONG",
+      "entry_price": "100.0000",
+      "entry_time": "2025-03-03T09:20:00+05:30",
+      "exit_price": "90.0000",
+      "exit_reason": "STOP",
+      "exit_time": "2025-03-03T09:24:00+05:30",
+      "gross_points": "-10.0000",
+      "net_points": "-10.0000",
+      "outcome": "LOSS",
+      "signal_id": "A-sample"
+    },
+    {
+      "cost_points": "0.0000",
+      "direction": "LONG",
+      "entry_price": "100.0000",
+      "entry_time": "2025-03-03T09:30:00+05:30",
+      "exit_price": "150.0000",
+      "exit_reason": "TARGET",
+      "exit_time": "2025-03-03T09:35:00+05:30",
+      "gross_points": "50.0000",
+      "net_points": "50.0000",
+      "outcome": "WIN",
+      "signal_id": "B-sample"
+    },
+    {
+      "cost_points": "0.0000",
+      "direction": "LONG",
+      "entry_price": "100.0000",
+      "entry_time": "2025-03-03T10:00:00+05:30",
+      "exit_price": "100.0000",
+      "exit_reason": "EOD",
+      "exit_time": "2025-03-03T15:10:00+05:30",
+      "gross_points": "0.0000",
+      "net_points": "0.0000",
+      "outcome": "BREAKEVEN",
+      "signal_id": "C-sample"
+    }
+  ],
+  "unit": "INDEX_POINTS",
+  "warnings": [
+    "BLOCKED_OBSERVATIONS_UNAVAILABLE: blocked observations are not persisted"
+  ],
+  "wins": 1
+}

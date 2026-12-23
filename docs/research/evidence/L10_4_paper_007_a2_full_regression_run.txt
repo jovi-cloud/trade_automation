@@ -1,0 +1,21 @@
+................................................................................................................................................................................................................................................[NIFTY-LIVE] final_status={'reconciliation_enabled': False, 'calendar_configured': True, 'calendar_path': 'C:\\Users\\jovin\\Projects\\ai_trading_desk\\config\\nse_calendar.json', 'calendar_session_type': 'REGULAR', 'calendar_verification_status': 'VERIFIED'}
+[NIFTY-LIVE] final_status={'reconciliation_enabled': True, 'calendar_configured': True, 'calendar_path': 'C:\\Users\\jovin\\Projects\\ai_trading_desk\\config\\nse_calendar.json', 'calendar_session_type': 'REGULAR', 'calendar_verification_status': 'VERIFIED'}
+[NIFTY-LIVE] final_status={'reconciliation_enabled': True, 'calendar_configured': True, 'calendar_path': 'C:\\Users\\jovin\\Projects\\ai_trading_desk\\config\\nse_calendar.json', 'calendar_session_type': 'REGULAR', 'calendar_verification_status': 'VERIFIED'}
+..................[NIFTY-LIVE] final_status={'symbol': 'NIFTY', 'last_persistence_error': 'err test_secret_5678 test_key_1234', 'caught_up': True, 'calendar_configured': True, 'calendar_path': 'C:\\Users\\jovin\\Projects\\ai_trading_desk\\config\\nse_calendar.json', 'calendar_session_type': 'REGULAR', 'calendar_verification_status': 'VERIFIED'}
+[NIFTY-LIVE] final_status={'symbol': 'NIFTY', 'last_persistence_error': 'err test_secret_5678 test_key_1234', 'caught_up': True, 'calendar_configured': True, 'calendar_path': 'C:\\Users\\jovin\\Projects\\ai_trading_desk\\config\\nse_calendar.json', 'calendar_session_type': 'REGULAR', 'calendar_verification_status': 'VERIFIED'}
+[NIFTY-LIVE] WARNING: Failed to write status log: [WinError 183] Cannot create a file when that file already exists: 'C:\\Users\\jovin\\AppData\\Local\\Temp\\tmp9k8mldci\\not_a_dir'
+.................................................................................................{"details": {}, "event_type": "FEED_STALE", "message": "NIFTY feed stale (tick_age=30.0s)", "occurred_at": "2099-03-02T10:00:10+05:30", "severity": "WARNING", "source": "nifty_monitoring"}
+{"details": {}, "event_type": "FEED_DISCONNECTED", "message": "NIFTY WebSocket feed disconnected during active session", "occurred_at": "2099-03-02T10:00:10+05:30", "severity": "CRITICAL", "source": "nifty_monitoring"}
+{"details": {}, "event_type": "SESSION_EXPIRED", "message": "Kite session expired or invalid; manual renewal required", "occurred_at": "2099-03-02T10:00:10+05:30", "severity": "CRITICAL", "source": "nifty_monitoring"}
+{"details": {}, "event_type": "DATABASE_UNAVAILABLE", "message": "PostgreSQL database health check failed", "occurred_at": "2099-03-02T10:00:10+05:30", "severity": "CRITICAL", "source": "nifty_monitoring"}
+............................................[NIFTY-LIVE] final_status={'symbol': 'NIFTY', 'reconciliation_enabled': True, 'calendar_configured': True, 'calendar_path': 'C:\\Users\\jovin\\AppData\\Local\\Temp\\tmpyzfzpkhh\\cal.json', 'calendar_session_type': 'UNKNOWN', 'calendar_verification_status': 'UNVERIFIED'}
+...[NIFTY-LIVE] Startup failed: Calendar file not found: C:\Users\jovin\AppData\Local\Temp\tmpbekmdpas\missing.json
+..............................................................................................................C:\Users\jovin\Projects\ai_trading_desk\.venv\Lib\site-packages\psycopg\_connection_base.py:153: ResourceWarning: <psycopg.Connection object at 0x000001E0F9D4FB60> was deleted while still open. Please use 'with' or '.close()' to close the connection properly
+  __warn(
+..................................................................................
+----------------------------------------------------------------------
+Ran 594 tests in 36.444s
+
+OK
+<sys>:0: ResourceWarning: unclosed <socket.socket fd=696, family=2, type=1, proto=0, laddr=('127.0.0.1', 57470), raddr=('127.0.0.1', 57469)>
+<sys>:0: ResourceWarning: unclosed <socket.socket fd=632, family=2, type=1, proto=0, laddr=('127.0.0.1', 57469), raddr=('127.0.0.1', 57470)>

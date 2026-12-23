@@ -1,0 +1,17 @@
+test_completed_session_refuses_observations_and_signals (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_completed_session_refuses_observations_and_signals) ... ok
+test_database_run_matches_simulator_and_persists_consistently (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_database_run_matches_simulator_and_persists_consistently) ... ok
+test_interruption_during_exit_does_not_store_a_second_trade_on_retry (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_interruption_during_exit_does_not_store_a_second_trade_on_retry) ... ok
+test_interruption_during_observation_leaves_no_partial_state (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_interruption_during_observation_leaves_no_partial_state) ... ok
+test_open_position_blocks_another_session_until_it_is_finalised (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_open_position_blocks_another_session_until_it_is_finalised) ... ok
+test_replayed_observations_create_no_duplicates (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_replayed_observations_create_no_duplicates) ... ok
+test_restart_resumes_from_last_committed_observation (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_restart_resumes_from_last_committed_observation) ... ok
+test_results_are_index_points_only (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_results_are_index_points_only) ... ok
+test_runner_refuses_a_non_autocommit_connection (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_runner_refuses_a_non_autocommit_connection) ... ok
+test_signal_after_its_entry_bar_is_refused_without_a_row (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_signal_after_its_entry_bar_is_refused_without_a_row) ... ok
+test_signal_registration_is_idempotent_and_conflicts_are_refused (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_signal_registration_is_idempotent_and_conflicts_are_refused) ... ok
+test_two_sessions_are_independent_and_each_matches_the_simulator (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_two_sessions_are_independent_and_each_matches_the_simulator) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 8.957s
+
+OK

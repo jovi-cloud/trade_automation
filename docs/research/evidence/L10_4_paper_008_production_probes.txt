@@ -1,0 +1,19 @@
+PASS - valid: open + ENTRY, then OPEN -> CLOSED with EXIT (same transaction) 
+PASS - valid: open + ENTRY, RR, RECONCILE_REQUIRED -> ABANDONED with incident and operator event 
+PASS - valid: open, RR, RECONCILED, RR, CLOSED in one transaction 
+PASS - REJECT orphan ABANDONED event (position opened in same transaction) 
+PASS - REJECT orphan RECONCILE_REQUIRED event (position opened in same transaction) 
+PASS - REJECT duplicate RECONCILE_REQUIRED event for one transition 
+PASS - REJECT duplicate ENTRY event for one open 
+PASS - REJECT OPEN -> RECONCILE_REQUIRED without its event 
+PASS - REJECT OPEN -> CLOSED without EXIT event 
+PASS - REJECT RECONCILED event with no transition back to OPEN 
+FAIL - REJECT unrelated EXIT event for a signal with no position | ok=False err=event Q11|ABANDONED|x (ABANDONED) lacks a matching position transition in the same transaction
+PASS - REJECT ABANDONED without operator_id 
+PASS - REJECT abandonment with unresolved incident 
+PASS - REJECT OPEN -> ABANDONED (not a permitted transition) 
+PASS - REJECT reopening a CLOSED position (terminal) 
+PASS - REJECT partial transaction: valid RR change then invalid close 
+PASS - REJECT signal key with reserved character 
+PASS - REJECT UPDATE on paper_signals (append-only) 
+PROBES 18  PASSED 17  FAILED 1

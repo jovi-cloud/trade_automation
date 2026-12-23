@@ -1,0 +1,13 @@
+columns      prod=  92 disposable=  92 IDENTICAL
+constraints  prod= 133 disposable= 133 IDENTICAL
+indexes      prod=  21 disposable=  21 IDENTICAL
+triggers     prod=  12 disposable=  12 IDENTICAL
+functions    prod=   5 disposable=   5 DIFFERENT
+   only in production: ('paper_abandonment_consistency', "CREATE OR REPLACE FUNCTION public.paper_abandonment_consistency()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE\n    cur_xid bigint := (pg_current_xac
+   only in production: ('paper_append_only_guard', "CREATE OR REPLACE FUNCTION public.paper_append_only_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n    RAISE EXCEPTION 'paper_append_only: % on % is n
+   only in production: ('paper_position_transition_check', "CREATE OR REPLACE FUNCTION public.paper_position_transition_check()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nDECLARE\n    cur_xid        bigint := (pg_
+   only in disposable: ('paper_abandonment_consistency', "CREATE OR REPLACE FUNCTION public.paper_abandonment_consistency()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\r\nDECLARE\r\n    cur_xid bigint := (pg_current
+   only in disposable: ('paper_append_only_guard', "CREATE OR REPLACE FUNCTION public.paper_append_only_guard()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\r\nBEGIN\r\n    RAISE EXCEPTION 'paper_append_only: % on % 
+   only in disposable: ('paper_position_transition_check', "CREATE OR REPLACE FUNCTION public.paper_position_transition_check()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\r\nDECLARE\r\n    cur_xid        bigint := 
+views        prod=   1 disposable=   1 IDENTICAL
+TOTAL DIFFERENCES: 6

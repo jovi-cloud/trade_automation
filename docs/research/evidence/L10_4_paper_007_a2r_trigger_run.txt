@@ -1,0 +1,76 @@
+PASS - valid: open OPEN position with ENTRY event 
+PASS - valid: OPEN -> RECONCILE_REQUIRED with event 
+PASS - valid: RECONCILE_REQUIRED -> OPEN with RECONCILED event 
+PASS - valid: OPEN -> CLOSED with EXIT event 
+PASS - valid: A2V1 is CLOSED 
+PASS - valid: open A2V2 
+PASS - valid: RECONCILE_REQUIRED -> CLOSED with EXIT event (same transaction as the RR change) 
+PASS - valid: A2V2 is CLOSED 
+PASS - valid: open A2V3 
+PASS - valid: OPEN -> RECONCILE_REQUIRED for A2V3 
+PASS - valid: RECONCILE_REQUIRED -> ABANDONED with incident and event 
+PASS - valid: A2V3 is ABANDONED 
+PASS - terminal refused: CLOSED -> OPEN 
+PASS - terminal refused: CLOSED -> RECONCILE_REQUIRED 
+PASS - terminal refused: CLOSED -> ABANDONED 
+PASS - terminal refused: ABANDONED -> OPEN 
+PASS - terminal refused: ABANDONED -> CLOSED 
+PASS - terminal refused: CLOSED position cannot be deleted 
+PASS - terminal refused: ABANDONED position cannot be deleted 
+PASS - terminal refused: late observation on ABANDONED position 
+PASS - open A2X1 
+PASS - F1 reject: OPEN -> RECONCILE_REQUIRED without event 
+PASS - F1: refused transition left A2X1 OPEN 
+PASS - F1 accept: OPEN -> RECONCILE_REQUIRED with event 
+PASS - F1 accept: RECONCILE_REQUIRED -> OPEN with RECONCILED event 
+PASS - F2 reject: OPEN -> CLOSED without EXIT event 
+PASS - F2: refused close left A2X1 OPEN with no trade 
+PASS - F2 accept: OPEN -> CLOSED with EXIT event 
+PASS - open A2X2 
+PASS - RECONCILE_REQUIRED for A2X2 
+PASS - F3 reject: RECONCILE_REQUIRED -> CLOSED without EXIT event 
+PASS - F3: A2X2 still RECONCILE_REQUIRED after refusal 
+PASS - F3 accept: RECONCILE_REQUIRED -> CLOSED with EXIT event 
+PASS - open A2X3 
+PASS - multi-event accept: OPEN -> RR -> OPEN -> RR in one transaction 
+PASS - multi-event: A2X3 is RECONCILE_REQUIRED 
+PASS - close A2X3 from RECONCILE_REQUIRED 
+PASS - open A2X4 
+PASS - multi-step accept: OPEN -> RR -> CLOSED in one transaction 
+PASS - multi-step: A2X4 is CLOSED 
+PASS - open A2X5 
+PASS - RECONCILE_REQUIRED for A2X5 
+PASS - ABANDON reject: abandonment without ABANDONED event 
+PASS - ABANDON reject: unresolved incident at COMMIT 
+PASS - ABANDON reject: missing operator_id 
+PASS - ABANDON reject: null operator_id 
+PASS - ABANDON reject: automatic reason code 
+PASS - ABANDON reject: no incident reference 
+PASS - F7 reject: orphan ABANDONED event (no position transition) 
+PASS - ABANDON: A2X5 still RECONCILE_REQUIRED after every refusal 
+PASS - ABANDON accept: valid abandonment with incident and event 
+PASS - ABANDON accept: A2X5 is ABANDONED with incident link 
+PASS - open A2X6 
+PASS - ABANDON reject: OPEN -> ABANDONED is not permitted 
+PASS - ABANDON: A2X6 still OPEN with no ABANDONED event 
+PASS - close A2X6 (OPEN -> CLOSED with EXIT) 
+PASS - open A2X7 
+PASS - atomic reject: valid change then invalid close refused 
+PASS - atomic: position change and its event both rolled back 
+PASS - close A2X7 
+PASS - event refused: RECOVERED has no defined transition 
+PASS - event refused: ENTRY event that does not lead to OPEN 
+PASS - append-only: paper_trade_events UPDATE refused 
+PASS - append-only: paper_trade_events DELETE refused 
+PASS - append-only: paper_trade_events TRUNCATE refused 
+PASS - append-only: paper_signal_decisions UPDATE refused 
+PASS - append-only: paper_signal_decisions DELETE refused 
+PASS - append-only: paper_signal_decisions TRUNCATE refused 
+PASS - append-only: paper_positions TRUNCATE refused 
+PASS - append-only: paper_signals UPDATE refused 
+PASS - append-only: paper_signals DELETE refused 
+PASS - append-only: paper_signals TRUNCATE refused (FK or trigger) 
+PASS - late trade: ABANDONED position not converted 
+PASS - late trade: audit view flags it 
+
+CHECKS 74  PASSED 74  FAILED 0

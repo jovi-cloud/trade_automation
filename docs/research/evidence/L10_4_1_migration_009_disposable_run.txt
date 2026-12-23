@@ -1,0 +1,17 @@
+PASS - precondition: 008 applied, 009 absent 
+PASS - apply 009 succeeds 
+PASS - re-apply 009 refused 
+PASS - 009 adds exactly two columns to paper_runner_state 
+PASS - 009 changes no trigger, function, view, index or other table 
+PASS - 009 changes no pre-existing paper_runner_state column 
+PASS - identity constraint refuses a processed timestamp without a fingerprint 
+PASS - hex constraint refuses a non-hex fingerprint 
+PASS - rollback 009 refused while a session has a processed observation 
+PASS - refused rollback changes nothing 
+PASS - rollback 009 applies on an empty runner state 
+PASS - after rollback the catalog equals the pre-009 catalog exactly 
+PASS - second rollback refused (not applied) 
+PASS - 009 re-applies cleanly after rollback 
+PASS - after re-apply the catalog equals the first post-009 catalog exactly 
+
+TOTAL 15  PASSED 15  FAILED 0

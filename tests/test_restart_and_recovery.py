@@ -106,6 +106,13 @@ def _generate_session_bars(
 def _build_test_calendar() -> NseMarketCalendar:
     return NseMarketCalendar(
         entries=(
+            # Lookback day for startup scans (lookback_days=1). Verified non-trading: zero expected bars.
+            CalendarEntry(
+                trading_date=date(2030, 1, 3),
+                session_type=SESSION_TYPE_HOLIDAY,
+                source="test_calendar: lookback day verified as non-trading",
+                verification_status=VERIFICATION_VERIFIED,
+            ),
             CalendarEntry(
                 trading_date=date(2030, 1, 4),
                 session_type=SESSION_TYPE_REGULAR,
@@ -378,7 +385,10 @@ class TestRestartAndRecoveryHardening(unittest.TestCase):
 
             # L5.5 health monitor surfaces session expiry cleanly
             assessor = OperationalFeedHealthMonitor(self.calendar)
-            health = assessor.assess(symbol=self.SYM, as_of=self.now_ist, reconciler=rec)
+            health = assessor.assess(
+                symbol=self.SYM, as_of=self.now_ist, reconciler=rec,
+                collector_summary={"persistence_enabled": False},  # persistence not modelled here
+            )
             self.assertEqual(health.overall_state, HEALTH_RECONCILIATION_DEGRADED)
             self.assertTrue(health.reconciliation_health.session_expired)
 

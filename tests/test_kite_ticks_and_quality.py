@@ -233,3 +233,39 @@ class LiveFeedHealthMonitorTests(unittest.TestCase):
                     self.assertNotIn(node.attr, forbidden)
                 elif isinstance(node, ast.Name):
                     self.assertNotIn(node.id, forbidden)
+
+    def test_late_and_duplicate_tick_accounting_are_mutually_exclusive(self):
+        monitor = LiveFeedHealthMonitor()
+        t0 = datetime(2026, 12, 18, 15, 1, 58, tzinfo=IST)
+        pkt1 = {
+            "instrument_token": 256265,
+            "last_price": 25760.5,
+            "exchange_timestamp": t0,
+        }
+        # 1. Valid tick
+        self.assertIsNotNone(monitor.process_raw_tick(pkt1, "NIFTY", received_at=t0))
+        # 2. Exact duplicate tick
+        self.assertIsNone(monitor.process_raw_tick(pkt1, "NIFTY", received_at=t0 + timedelta(seconds=1)))
+        # 3. Valid packet that later hits a finalised candle bucket
+        t1 = datetime(2026, 12, 18, 15, 1, 59, tzinfo=IST)
+        pkt2 = {
+            "instrument_token": 256265,
+            "last_price": 25761.0,
+            "exchange_timestamp": t1,
+        }
+        self.assertIsNotNone(monitor.process_raw_tick(pkt2, "NIFTY", received_at=t1 + timedelta(seconds=4)))
+        monitor.record_late_tick("NIFTY", timestamp=t1 + timedelta(seconds=4), from_validated=True)
+
+        snap = monitor.snapshot()
+        self.assertEqual(snap.validated_ticks, 2)
+        self.assertEqual(snap.accepted_ticks, 1)
+        self.assertEqual(snap.rejected_ticks, 2)
+        self.assertEqual(snap.accepted_ticks + snap.rejected_ticks, 3)
+        self.assertEqual(snap.issue_counts["duplicate_tick"], 1)
+        self.assertEqual(snap.issue_counts["late_tick"], 1)
+
+        # Direct call without from_validated=True does not underflow accepted_ticks
+        m2 = LiveFeedHealthMonitor()
+        m2.record_late_tick("NIFTY", timestamp=t0)
+        self.assertEqual(m2.snapshot().accepted_ticks, 0)
+        self.assertEqual(m2.snapshot().rejected_ticks, 1)

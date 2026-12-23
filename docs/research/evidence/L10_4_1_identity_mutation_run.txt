@@ -1,0 +1,5 @@
+CAUGHT - M1 duplicate check ignores fingerprint (timestamp-only, original defect)
+   pure: ['FAILED (failures=9)'] | integration: ['FAILED (failures=19)']
+CAUGHT - M2 runner does not load stored fingerprint after restart
+   pure: ['OK'] | integration: ['FAILED (failures=19)']
+restored: incremental 1 runner True

@@ -1,0 +1,55 @@
+
+===== BASELINE (correct code) =====
+--- stdout ---
+--- stderr ---
+test_changed_close_after_restart_conflicts_against_the_stored_fingerprint (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_changed_close_after_restart_conflicts_against_the_stored_fingerprint) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.363s
+
+OK
+--- exit code: 0 ---
+runner.py restored byte-identical: True
+
+===== MUTATION: stored fingerprint not loaded during restart recovery =====
+--- stdout ---
+--- stderr ---
+test_changed_close_after_restart_conflicts_against_the_stored_fingerprint (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_changed_close_after_restart_conflicts_against_the_stored_fingerprint) ... 
+  test_changed_close_after_restart_conflicts_against_the_stored_fingerprint (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_changed_close_after_restart_conflicts_against_the_stored_fingerprint) (field='close', restart=True) ... FAIL
+
+======================================================================
+FAIL: test_changed_close_after_restart_conflicts_against_the_stored_fingerprint (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_changed_close_after_restart_conflicts_against_the_stored_fingerprint) (field='close', restart=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\jovin\Projects\ai_trading_desk\tests\test_paper_runner_integration.py", line 415, in _conflict_case
+    self.assertEqual(ctx.exception.changed_fields, (field,))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('<identity unavailable>',) != ('close',)
+
+First differing element 0:
+'<identity unavailable>'
+'close'
+
+- ('<identity unavailable>',)
++ ('close',)
+
+----------------------------------------------------------------------
+Ran 1 test in 0.293s
+
+FAILED (failures=1)
+--- exit code: 1 ---
+runner.py restored byte-identical: True
+
+===== RESTORED code, verification run =====
+--- stdout ---
+--- stderr ---
+test_changed_close_after_restart_conflicts_against_the_stored_fingerprint (tests.test_paper_runner_integration.PersistentRunnerIntegrationTests.test_changed_close_after_restart_conflicts_against_the_stored_fingerprint) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.365s
+
+OK
+--- exit code: 0 ---
+runner.py restored byte-identical: True
+
+DONE

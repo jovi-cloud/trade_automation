@@ -31,6 +31,8 @@ from src.market_data import (
 )
 
 
+from tests.verified_calendar import verified_test_calendar
+
 IST = ZoneInfo("Asia/Kolkata")
 UTC = ZoneInfo("UTC")
 
@@ -270,8 +272,7 @@ class TestDiscrepancyAuditing(unittest.TestCase):
         reconciler = NiftyHistoricalReconciler(
             _StubProvider((hist_bar,)),
             connect=lambda: _FailingCommitConn(get_connection()),
-            discrepancy_auditor=auditor,
-        )
+            discrepancy_auditor=auditor, calendar=verified_test_calendar())
         reconciler.SYMBOL = "TEST_L54_ROLLBACK"
 
         try:

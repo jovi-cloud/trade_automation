@@ -39,6 +39,8 @@ from tests.test_kite_live_collector import (
 )
 
 
+from tests.verified_calendar import verified_test_calendar
+
 def _bar(
     ts,
     *,
@@ -156,9 +158,7 @@ class NiftyHistoricalReconcilerTests(unittest.TestCase):
             provider,
             connect=lambda: conn,
             repository_factory=lambda _c: repo,
-            holidays={mon_holiday},
-            completion_grace_seconds=0,
-        )
+            completion_grace_seconds=0, calendar=verified_test_calendar(holidays=(mon_holiday,)))
 
         # Check Fri 09:15..09:25
         miss_1m = reconciler.detect_missing_intervals(
@@ -226,10 +226,12 @@ class NiftyHistoricalReconcilerTests(unittest.TestCase):
             connect=lambda: conn,
             repository_factory=lambda _c: repo,
             completion_grace_seconds=2.0,
-            clock=lambda: now,
-        )
+            clock=lambda: now, calendar=verified_test_calendar())
         status1 = reconciler.reconcile_once(start=t0, end=now, now=now)
-        self.assertTrue(status1.reconcile_healthy)
+        # 09:17 is required and still missing: the ledger keeps it, so health and caught_up are false.
+        self.assertFalse(status1.reconcile_healthy)
+        self.assertFalse(status1.caught_up)
+        self.assertEqual(status1.unresolved_missing_bars, 1)
         self.assertEqual(status1.bars_reconciled_1m, 2)
         self.assertEqual(repo.bars[("NIFTY", "1m", t0)].source, KITE_HISTORICAL_SOURCE)
         self.assertEqual(repo.bars[("NIFTY", "1m", t0)].close, Decimal("24500.50"))
@@ -263,8 +265,7 @@ class NiftyHistoricalReconcilerTests(unittest.TestCase):
             backoff_base_seconds=0.0,
             max_retries=3,
             completion_grace_seconds=0.0,
-            clock=lambda: now,
-        )
+            clock=lambda: now, calendar=verified_test_calendar())
         self.assertTrue(reconciler.submit_window(TIMEFRAME_1M, t0, t0 + timedelta(minutes=1)))
 
         # Attempt 1: Kite 429/network failure -> window moves to retry_pending.
@@ -301,8 +302,7 @@ class NiftyHistoricalReconcilerTests(unittest.TestCase):
             repository_factory=lambda _c: repo,
             timeframes=(TIMEFRAME_1M,),
             completion_grace_seconds=0.0,
-            clock=lambda: t0 + timedelta(minutes=5),
-        )
+            clock=lambda: t0 + timedelta(minutes=5), calendar=verified_test_calendar())
         reconciler.submit_window(TIMEFRAME_1M, t0, t0 + timedelta(minutes=1))
         ok, _ = reconciler.process_next_window(now=t0 + timedelta(minutes=5))
         self.assertFalse(ok)
@@ -319,8 +319,7 @@ class NiftyHistoricalReconcilerTests(unittest.TestCase):
             FakeProvider(lambda *a: ()),
             connect=lambda: conn,
             repository_factory=lambda _c: FakeRepo(conn),
-            max_pending_windows=2,
-        )
+            max_pending_windows=2, calendar=verified_test_calendar())
         self.assertTrue(reconciler.submit_window(TIMEFRAME_1M, t0, t0 + timedelta(minutes=1)))
         self.assertTrue(
             reconciler.submit_window(
@@ -394,17 +393,16 @@ class NiftyHistoricalReconcilerTests(unittest.TestCase):
         gate = threading.Event()
         conn = FakeDbConnection()
 
-        def blocking_handler(*_args):
+        def blocking_handler(_sym, tf, start, end, _ref):
             gate.wait(timeout=5.0)
-            return ()
+            return (_bar(start, timeframe=tf),)
 
         reconciler = NiftyHistoricalReconciler(
             FakeProvider(blocking_handler),
             connect=lambda: conn,
             repository_factory=lambda _c: FakeRepo(conn),
             completion_grace_seconds=0.0,
-            clock=lambda: t0 + timedelta(minutes=5),
-        )
+            clock=lambda: t0 + timedelta(minutes=5), calendar=verified_test_calendar())
         reconciler.start()
         reconciler.submit_window(TIMEFRAME_1M, t0, t0 + timedelta(minutes=1))
         time.sleep(0.05)
@@ -487,8 +485,7 @@ class NiftyHistoricalReconcilerPostgresTests(unittest.TestCase):
             connect=lambda: wrapped,
             timeframes=(TIMEFRAME_1M,),
             completion_grace_seconds=0.0,
-            clock=lambda: t0 + timedelta(minutes=5),
-        )
+            clock=lambda: t0 + timedelta(minutes=5), calendar=verified_test_calendar())
         st = reconciler.reconcile_once(
             start=t0,
             end=t0 + timedelta(minutes=1),
@@ -608,15 +605,20 @@ class CollectorReconcilerIntegrationTests(unittest.TestCase):
 
         def handler(sym, tf, start, end, ref):
             provider_calls.append((sym, tf, start, end))
-            return ()
+            step = timedelta(minutes=1) if tf == TIMEFRAME_1M else timedelta(minutes=5)
+            bars = []
+            ts = start
+            while ts + step <= min(end, ref):
+                bars.append(_bar(ts, timeframe=tf))
+                ts += step
+            return tuple(bars)
 
         reconciler = NiftyHistoricalReconciler(
             FakeProvider(handler),
             connect=lambda: conn,
             repository_factory=lambda _c: repo,
             completion_grace_seconds=0.0,
-            clock=lambda: current_time[0],
-        )
+            clock=lambda: current_time[0], calendar=verified_test_calendar())
         with tempfile.TemporaryDirectory() as tmp:
             collector, tickers = _make_collector(
                 tmp,
@@ -625,8 +627,11 @@ class CollectorReconcilerIntegrationTests(unittest.TestCase):
             )
             collector.start(threaded_ticker=True)
             ticker = tickers[0]
-            # Wait briefly for startup scan to settle.
-            time.sleep(0.05)
+            # Wait (bounded) for the startup backlog to settle; a fixed sleep assumed it drains in 50 ms.
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline and not reconciler.status().caught_up:
+                time.sleep(0.01)
+            self.assertTrue(reconciler.status().caught_up)
             provider_calls.clear()
 
             # Simulate unexpected disconnect at 09:16:15, duplicate on_reconnect, then reconnect at 09:18:40.
@@ -637,7 +642,13 @@ class CollectorReconcilerIntegrationTests(unittest.TestCase):
             ticker.on_connect(ticker, {"status": "reconnected"})
             # Duplicate on_connect must not submit duplicate windows.
             ticker.on_connect(ticker, {"status": "reconnected"})
-            time.sleep(0.1)
+            reconnect_day = datetime(2026, 12, 4, 9, 16, tzinfo=IST)
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline and not (
+                any(c[1] == TIMEFRAME_1M and c[2] == reconnect_day for c in provider_calls)
+                and any(c[1] == TIMEFRAME_5M and c[2] == datetime(2026, 12, 4, 9, 15, tzinfo=IST) for c in provider_calls)
+            ):
+                time.sleep(0.01)
             collector.stop()
 
         reconnect_1m = [c for c in provider_calls if c[1] == TIMEFRAME_1M]
@@ -689,8 +700,7 @@ class CollectorReconcilerIntegrationTests(unittest.TestCase):
             backoff_base_seconds=0.0,
             max_retries=1,
             completion_grace_seconds=0.0,
-            clock=lambda: datetime(2026, 12, 4, 9, 16, 5, tzinfo=IST),
-        )
+            clock=lambda: datetime(2026, 12, 4, 9, 16, 5, tzinfo=IST), calendar=verified_test_calendar())
         current_time = [datetime(2026, 12, 4, 9, 15, 10, tzinfo=IST)]
         with tempfile.TemporaryDirectory() as tmp:
             collector, tickers = _make_collector(
@@ -756,8 +766,7 @@ class CollectorReconcilerIntegrationTests(unittest.TestCase):
             connect=lambda: conn,
             repository_factory=lambda _c: FakeRepo(conn),
             completion_grace_seconds=0.0,
-            clock=lambda: datetime(2026, 12, 4, 9, 15, 5, tzinfo=IST),
-        )
+            clock=lambda: datetime(2026, 12, 4, 9, 15, 5, tzinfo=IST), calendar=verified_test_calendar())
         with tempfile.TemporaryDirectory() as tmp:
             collector, _tickers = _make_collector(
                 tmp,
@@ -836,8 +845,7 @@ class PeriodicSweepTests(unittest.TestCase):
                 repository_factory=lambda _c: FakeRepo(conn),
                 sweep_interval_seconds=val,
                 clock=lambda: t0,
-                monotonic=lambda: mono[0],
-            )
+                monotonic=lambda: mono[0], calendar=verified_test_calendar())
             self.assertIsNone(rec.sweep_interval_seconds)
             mono[0] += 1000.0
             self.assertFalse(rec._maybe_run_periodic_sweep())
@@ -898,8 +906,7 @@ class PeriodicSweepTests(unittest.TestCase):
             sweep_interval_seconds=300.0,
             holidays={holiday_mon},
             clock=lambda: now_ist[0],
-            monotonic=lambda: mono[0],
-        )
+            monotonic=lambda: mono[0], calendar=verified_test_calendar())
 
         for dt in (
             datetime(2026, 12, 5, 11, 0, tzinfo=IST),   # Saturday
@@ -932,8 +939,7 @@ class PeriodicSweepTests(unittest.TestCase):
         rec = NiftyHistoricalReconciler(
             provider,
             connect=lambda: conn,
-            repository_factory=lambda _c: FakeRepo(conn),
-        )
+            repository_factory=lambda _c: FakeRepo(conn), calendar=verified_test_calendar())
         # Pending window [09:15, 10:00) covers sub-window [09:20, 09:25).
         self.assertTrue(rec.submit_window(TIMEFRAME_1M, t0, t0 + timedelta(minutes=45), reason="startup"))
         self.assertTrue(
@@ -985,8 +991,7 @@ class PeriodicSweepTests(unittest.TestCase):
             repository_factory=lambda _c: FakeRepo(conn, initial_bars=full_1m + full_5m),
             sweep_interval_seconds=300.0,
             clock=lambda: now,
-            monotonic=lambda: mono[0],
-        )
+            monotonic=lambda: mono[0], calendar=verified_test_calendar())
         mono[0] = 1400.0
         self.assertTrue(rec_full._maybe_run_periodic_sweep())
         self.assertEqual(len(provider.calls), 0)
@@ -1002,8 +1007,7 @@ class PeriodicSweepTests(unittest.TestCase):
             max_pending_windows=1,
             sweep_interval_seconds=300.0,
             clock=lambda: t0,
-            monotonic=lambda: mono[0],
-        )
+            monotonic=lambda: mono[0], calendar=verified_test_calendar())
         self.assertTrue(rec.submit_window(TIMEFRAME_1M, t0 - timedelta(minutes=10), t0 - timedelta(minutes=5)))
         mono[0] = 1400.0
         # Skipped because capacity is full; does NOT increment sweep_runs or evict existing window.
@@ -1029,8 +1033,7 @@ class PeriodicSweepTests(unittest.TestCase):
             sweep_interval_seconds=300.0,
             backoff_base_seconds=0.0,
             clock=lambda: t0,
-            monotonic=lambda: mono[0],
-        )
+            monotonic=lambda: mono[0], calendar=verified_test_calendar())
         mono[0] = 2200.0
         self.assertFalse(rec_fail._maybe_run_periodic_sweep())
         self.assertEqual(rec_fail.status().sweep_runs, 0)
@@ -1097,8 +1100,7 @@ class PeriodicSweepTests(unittest.TestCase):
                 repository_factory=lambda _c: FakeRepo(conn),
                 timeframes=(TIMEFRAME_1M,),
                 completion_grace_seconds=0.0,
-                clock=lambda: t0 + timedelta(minutes=2),
-            )
+                clock=lambda: t0 + timedelta(minutes=2), calendar=verified_test_calendar())
             st = reconciler.reconcile_once(
                 start=t0,
                 end=t0 + timedelta(minutes=1),
@@ -1130,8 +1132,7 @@ class ObservabilityStageL463Tests(unittest.TestCase):
             sweep_lookback_minutes=60,
             max_pending_windows=2,
             clock=lambda: now_ist[0],
-            monotonic=lambda: mono[0],
-        )
+            monotonic=lambda: mono[0], calendar=verified_test_calendar())
         # 1. Completed sweep (empty DB -> queues 1m and 5m windows).
         mono[0] += 400.0
         self.assertTrue(rec._maybe_run_periodic_sweep())
@@ -1170,8 +1171,7 @@ class ObservabilityStageL463Tests(unittest.TestCase):
             repository_factory=lambda _c: FakeRepo(conn, initial_bars=rec2_bars),
             sweep_interval_seconds=300.0,
             clock=lambda: now_ist[0],
-            monotonic=lambda: mono[0],
-        )
+            monotonic=lambda: mono[0], calendar=verified_test_calendar())
         # Market closed (Saturday).
         now_ist[0] = datetime(2030, 1, 5, 11, 0, tzinfo=IST)
         mono[0] += 400.0
@@ -1208,8 +1208,7 @@ class ObservabilityStageL463Tests(unittest.TestCase):
             sweep_interval_seconds=300.0,
             backoff_base_seconds=0.0,
             clock=lambda: now_ist[0],
-            monotonic=lambda: mono[0],
-        )
+            monotonic=lambda: mono[0], calendar=verified_test_calendar())
         mono[0] += 400.0
         self.assertFalse(rec_fail._maybe_run_periodic_sweep())
         self.assertEqual(rec_fail.status().sweep_history[-1]["outcome"], "failed")
@@ -1227,8 +1226,7 @@ class ObservabilityStageL463Tests(unittest.TestCase):
             repository_factory=lambda _c: repo,
             timeframes=(TIMEFRAME_1M,),
             completion_grace_seconds=0.0,
-            clock=lambda: now,
-        )
+            clock=lambda: now, calendar=verified_test_calendar())
         self.assertFalse(rec.status().caught_up)
 
         # Partial response (missing 09:16) -> caught_up must be False.
@@ -1244,7 +1242,8 @@ class ObservabilityStageL463Tests(unittest.TestCase):
         self.assertTrue(st_full.caught_up)
 
         # Pending window -> False.
-        rec.submit_window(TIMEFRAME_1M, t0 + timedelta(minutes=2), t0 + timedelta(minutes=3))
+        # A closed, required range (09:15-09:16) so the pending work carries outstanding opens.
+        rec.submit_window(TIMEFRAME_1M, t0, t0 + timedelta(minutes=1))
         self.assertFalse(rec.status().caught_up)
         with rec._lock:
             w = rec._next_window_locked()
@@ -1253,10 +1252,12 @@ class ObservabilityStageL463Tests(unittest.TestCase):
         self.assertFalse(rec.status().caught_up)
         with rec._lock:
             rec._retry_windows.clear()
-            rec._failed_windows.append(w)
+            for entry in rec._ledger.values():
+                entry.exhausted = True
         self.assertFalse(rec.status().caught_up)
         with rec._lock:
-            rec._failed_windows.clear()
+            for entry in rec._ledger.values():
+                entry.exhausted = False
             rec.session_expired = True
         self.assertFalse(rec.status().caught_up)
 
@@ -1319,8 +1320,7 @@ class ObservabilityStageL463Tests(unittest.TestCase):
                 connect=lambda: NonClosingConn(conn),
                 timeframes=(TIMEFRAME_1M,),
                 completion_grace_seconds=0.0,
-                clock=lambda: t0 + timedelta(minutes=5),
-            )
+                clock=lambda: t0 + timedelta(minutes=5), calendar=verified_test_calendar())
             rec.submit_window(TIMEFRAME_1M, t0, t0 + timedelta(minutes=3))
             ok, _ = rec.process_next_window(now=t0 + timedelta(minutes=5))
             self.assertTrue(ok)
@@ -1341,8 +1341,7 @@ class ObservabilityStageL463Tests(unittest.TestCase):
             repository_factory=lambda c: FakeRepo(c),
             timeframes=(TIMEFRAME_1M,),
             completion_grace_seconds=0.0,
-            clock=lambda: t0 + timedelta(minutes=5),
-        )
+            clock=lambda: t0 + timedelta(minutes=5), calendar=verified_test_calendar())
         rec_fail.submit_window(TIMEFRAME_1M, t0, t0 + timedelta(minutes=1))
         ok_f, _ = rec_fail.process_next_window(now=t0 + timedelta(minutes=5))
         self.assertFalse(ok_f)
@@ -1365,7 +1364,7 @@ class ObservabilityStageL463Tests(unittest.TestCase):
                 raise DataException("Bad request", code=400)
             return [
                 {
-                    "date": t0,
+                    "date": _f,
                     "open": 24500.0,
                     "high": 24505.0,
                     "low": 24495.0,
@@ -1415,8 +1414,7 @@ class ObservabilityStageL463Tests(unittest.TestCase):
                 repository_factory=lambda _c: FakeRepo(conn),
                 timeframes=(TIMEFRAME_1M,),
                 completion_grace_seconds=0.0,
-                clock=lambda: t0 + timedelta(minutes=10),
-            )
+                clock=lambda: t0 + timedelta(minutes=10), calendar=verified_test_calendar())
             rec.submit_window(TIMEFRAME_1M, t0, t0 + timedelta(minutes=1), reason="startup")
             rec.submit_window(TIMEFRAME_1M, t0 + timedelta(minutes=1), t0 + timedelta(minutes=2), reason="reconnect")
             rec.submit_window(TIMEFRAME_1M, t0 + timedelta(minutes=2), t0 + timedelta(minutes=3), reason="sweep")
@@ -1526,8 +1524,7 @@ class ObservabilityStageL463Tests(unittest.TestCase):
                     sweep_lookback_minutes=60,
                     completion_grace_seconds=0.0,
                     clock=lambda: now,
-                    monotonic=lambda: mono[0],
-                )
+                    monotonic=lambda: mono[0], calendar=verified_test_calendar())
                 st = rec.reconcile_once(start=t0, end=now, now=now)
                 self.assertTrue(st.caught_up)
                 self.assertEqual(provider.total_historical_calls, 0)

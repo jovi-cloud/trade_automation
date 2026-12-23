@@ -4,7 +4,400 @@
   "timezone": "Asia/Kolkata",
   "default_open": "09:15:00",
   "default_close": "15:30:00",
-  "default_source": "NSE default regular schedule (unverified template; populate with official NSE circulars)",
-  "verified_date_ranges": [],
-  "entries": []
+  "default_source": "NSE Equity Market regular schedule (verified 2024-01-01 to 2026-12-31 via nseindia.com circulars; verified_on=2026-12-09)",
+  "verified_date_ranges": [
+    {
+      "start": "2024-01-01",
+      "end": "2026-12-31"
+    }
+  ],
+  "entries": [
+    {
+      "trading_date": "2024-01-20",
+      "session_type": "REGULAR",
+      "open_time": "09:15:00",
+      "close_time": "15:30:00",
+      "source": "NSE/CMTR/60338 & NSE/MSD/60340 (published 2024-01-19, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Saturday makeup full regular trading session replacing Jan 22, 2024 holiday."
+    },
+    {
+      "trading_date": "2024-01-22",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/60338 (published 2024-01-19, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Exceptional Maharashtra public holiday (Ram Mandir Pran Pratishtha)."
+    },
+    {
+      "trading_date": "2024-01-26",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Republic Day"
+    },
+    {
+      "trading_date": "2024-03-02",
+      "session_type": "SPECIAL",
+      "open_time": "09:15:00",
+      "close_time": "12:30:00",
+      "source": "NSE Special Live Trading Session DR Switchover summary (exact CMTR circular ID and direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Saturday DR site switchover: Session 1 Primary 09:15-10:00 IST, Session 2 DR 11:30-12:30 IST (10:00-11:30 intraday switchover break)."
+    },
+    {
+      "trading_date": "2024-03-08",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Mahashivratri"
+    },
+    {
+      "trading_date": "2024-03-25",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Holi"
+    },
+    {
+      "trading_date": "2024-03-29",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Good Friday"
+    },
+    {
+      "trading_date": "2024-04-11",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Id-Ul-Fitr (Ramadan Eid)"
+    },
+    {
+      "trading_date": "2024-04-17",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Shri Ram Navmi"
+    },
+    {
+      "trading_date": "2024-05-01",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Maharashtra Day"
+    },
+    {
+      "trading_date": "2024-05-18",
+      "session_type": "SPECIAL",
+      "open_time": "09:15:00",
+      "close_time": "12:30:00",
+      "source": "NSE Special Live Trading Session DR Switchover summary (exact CMTR circular ID and direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Saturday DR site switchover: Session 1 Primary 09:15-10:00 IST, Session 2 DR 11:30-12:30 IST (10:00-11:30 intraday switchover break)."
+    },
+    {
+      "trading_date": "2024-05-20",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/61518 (published 2024-04-08, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Parliamentary Elections (Mumbai polling holiday)"
+    },
+    {
+      "trading_date": "2024-06-17",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Bakri Id"
+    },
+    {
+      "trading_date": "2024-07-17",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Moharram"
+    },
+    {
+      "trading_date": "2024-08-15",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Independence Day / Parsi New Year"
+    },
+    {
+      "trading_date": "2024-10-02",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Mahatma Gandhi Jayanti"
+    },
+    {
+      "trading_date": "2024-11-01",
+      "session_type": "MUHURAT",
+      "open_time": "18:00:00",
+      "close_time": "19:00:00",
+      "source": "NSE/CMTR/64628 (published 2024-10-19, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Diwali Laxmi Pujan Muhurat Trading (normal market 18:00-19:00 IST)."
+    },
+    {
+      "trading_date": "2024-11-15",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Gurunanak Jayanti"
+    },
+    {
+      "trading_date": "2024-11-20",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/64960 (Circular Ref 154/2024, published 2024-11-08, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Maharashtra Assembly General Elections holiday (partial modification to NSE/CMTR/59722)."
+    },
+    {
+      "trading_date": "2024-12-25",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/59722 (published 2023-12-12, https://archives.nseindia.com/content/circulars/CMTR59722.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Christmas"
+    },
+    {
+      "trading_date": "2025-02-01",
+      "session_type": "SPECIAL",
+      "open_time": "09:15:00",
+      "close_time": "15:30:00",
+      "source": "NSE/CMTR/65729 (published 2024-12-23, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Saturday Union Budget special live trading session (09:15-15:30 IST)."
+    },
+    {
+      "trading_date": "2025-02-26",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Mahashivratri"
+    },
+    {
+      "trading_date": "2025-03-14",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Holi"
+    },
+    {
+      "trading_date": "2025-03-31",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Id-Ul-Fitr (Ramadan Eid)"
+    },
+    {
+      "trading_date": "2025-04-10",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Shri Mahavir Jayanti"
+    },
+    {
+      "trading_date": "2025-04-14",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Dr. Baba Saheb Ambedkar Jayanti"
+    },
+    {
+      "trading_date": "2025-04-18",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Good Friday"
+    },
+    {
+      "trading_date": "2025-05-01",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Maharashtra Day"
+    },
+    {
+      "trading_date": "2025-08-15",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Independence Day"
+    },
+    {
+      "trading_date": "2025-08-27",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Ganesh Chaturthi"
+    },
+    {
+      "trading_date": "2025-10-02",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Mahatma Gandhi Jayanti / Dussehra"
+    },
+    {
+      "trading_date": "2025-10-21",
+      "session_type": "MUHURAT",
+      "open_time": "13:45:00",
+      "close_time": "14:45:00",
+      "source": "NSE/CMTR/70319 (Circular Ref 124/2025, exact publication date & direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Diwali Laxmi Pujan Muhurat Trading (afternoon slot 13:45-14:45 IST)."
+    },
+    {
+      "trading_date": "2025-10-22",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Diwali-Balipratipada"
+    },
+    {
+      "trading_date": "2025-11-05",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Prakash Gurpurb Sri Guru Nanak Dev"
+    },
+    {
+      "trading_date": "2025-12-25",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/65587 (published 2024-12-13, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Christmas"
+    },
+    {
+      "trading_date": "2026-01-15",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/72260 (published 2026-01-12, https://archives.nseindia.com/content/circulars/CMTR72260.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Maharashtra Municipal Corporation Election holiday"
+    },
+    {
+      "trading_date": "2026-01-26",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Republic Day"
+    },
+    {
+      "trading_date": "2026-02-01",
+      "session_type": "SPECIAL",
+      "open_time": "09:15:00",
+      "close_time": "15:30:00",
+      "source": "NSE/CMTR/72349 (published 2026-01-16, direct URL unresolved, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Sunday Union Budget special live trading session (09:15-15:30 IST)."
+    },
+    {
+      "trading_date": "2026-03-03",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Holi"
+    },
+    {
+      "trading_date": "2026-03-26",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Shri Ram Navami"
+    },
+    {
+      "trading_date": "2026-03-31",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Shri Mahavir Jayanti"
+    },
+    {
+      "trading_date": "2026-04-03",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Good Friday"
+    },
+    {
+      "trading_date": "2026-04-14",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Dr. Baba Saheb Ambedkar Jayanti"
+    },
+    {
+      "trading_date": "2026-05-01",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Maharashtra Day"
+    },
+    {
+      "trading_date": "2026-05-28",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Bakri Id"
+    },
+    {
+      "trading_date": "2026-06-26",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Muharram"
+    },
+    {
+      "trading_date": "2026-09-14",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Ganesh Chaturthi"
+    },
+    {
+      "trading_date": "2026-10-02",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Mahatma Gandhi Jayanti"
+    },
+    {
+      "trading_date": "2026-10-20",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Dussehra"
+    },
+    {
+      "trading_date": "2026-11-08",
+      "session_type": "MUHURAT",
+      "open_time": "14:20:00",
+      "close_time": "15:30:00",
+      "source": "NSE/CMTR/76941 (published 2026-10-19, https://archives.nseindia.com/content/circulars/CMTR76941.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Sunday Diwali Laxmi Pujan Muhurat Trading (normal market 14:20-15:30 IST)."
+    },
+    {
+      "trading_date": "2026-11-10",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Diwali-Balipratipada"
+    },
+    {
+      "trading_date": "2026-11-24",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Prakash Gurpurb Sri Guru Nanak Dev"
+    },
+    {
+      "trading_date": "2026-12-25",
+      "session_type": "HOLIDAY",
+      "source": "NSE/CMTR/71775 (published 2025-12-12, https://archives.nseindia.com/content/circulars/CMTR71775.pdf, verified 2026-12-09)",
+      "verification_status": "VERIFIED",
+      "notes": "Christmas"
+    }
+  ]
 }

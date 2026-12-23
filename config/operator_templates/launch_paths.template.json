@@ -1,0 +1,8 @@
+{
+  "_documentation": "TEMPLATE ONLY — copy to config/operator/launch_paths.json and set real local paths. No secrets.",
+  "desk_config": "config/operator/desk_config.json",
+  "completed_bars": "config/operator/completed_bars.json",
+  "manual_stop": "config/operator/manual_stop.json",
+  "collector_status_log": "logs/nifty_collector_status.jsonl",
+  "paper_journal": "data/paper_session.sqlite"
+}

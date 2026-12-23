@@ -1,0 +1,17 @@
+CAUGHT - M1 drop position transition trigger
+    spec: paper_positions constraint names differ: extra=set() missing={'trg_paper_positions_transition_events'}
+    a2 suite exit: 1 | failing checks: 11
+      FAIL - F1 reject: OPEN -> RECONCILE_REQUIRED without event | committed
+      FAIL - F1: refused transition left A2X1 OPEN | 
+      FAIL - F2 reject: OPEN -> CLOSED without EXIT event | committed
+      FAIL - F2: refused close left A2X1 OPEN with no trade | 
+CAUGHT - M2 drop event consistency trigger
+    spec: paper_trade_events constraint names differ: extra=set() missing={'trg_paper_trade_events_transition_consistency'}
+    a2 suite exit: 1 | failing checks: 1
+      FAIL - F7 reject: orphan ABANDONED event (no position transition) | committed
+CAUGHT - M3 drop event type-to-state CHECK
+    spec: paper_trade_events constraint names differ: extra=set() missing={'chk_paper_trade_events_type_state'}
+    a2 suite exit: 1 | failing checks: 2
+      FAIL - event refused: RECOVERED has no defined transition | event A2V1|RECOVERED|1 (RECOVERED) lacks a matching position transition in the same transa
+      FAIL - event refused: ENTRY event that does not lead to OPEN | event A2V1|ENTRY|bad (ENTRY) lacks a matching position transition in the same transacti
+ALL MUTATIONS CAUGHT

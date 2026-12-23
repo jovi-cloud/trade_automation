@@ -1,0 +1,45 @@
+PASS - valid OPEN -> RECONCILE_REQUIRED (with event, one transaction) 
+PASS - valid RECONCILE_REQUIRED -> OPEN when reconciliation succeeds 
+PASS - valid OPEN -> CLOSED (trade + EXIT event, one transaction) 
+PASS - valid RECONCILE_REQUIRED -> CLOSED (trade + EXIT event) 
+PASS - valid RECONCILE_REQUIRED -> ABANDONED (operator, reason, incident, event) 
+PASS - invalid CLOSED -> OPEN refused (terminal) 
+PASS - invalid CLOSED -> RECONCILE_REQUIRED refused (terminal) 
+PASS - invalid CLOSED -> ABANDONED refused (terminal) 
+PASS - invalid ABANDONED -> OPEN refused (terminal) 
+PASS - invalid ABANDONED -> CLOSED refused (terminal) 
+PASS - invalid CLOSED position cannot be deleted 
+PASS - invalid ABANDONED position cannot be deleted 
+PASS - late observation cannot change an ABANDONED position 
+PASS - invalid OPEN -> CLOSED without completed trade refused by CHECK 
+PASS - cleanup: OPEN -> CLOSED with trade (valid) 
+PASS - invalid second ACTIVE position for NIFTY refused 
+PASS - cleanup: A2X2 active position closed (valid) 
+PASS - invalid OPEN -> ABANDONED without ABANDONED event refused at COMMIT 
+PASS - invalid OPEN -> ABANDONED with unresolved incident refused at COMMIT 
+PASS - failed abandonment attempts left the position OPEN 
+PASS - ABANDONED event requires operator_id (refused) 
+PASS - ABANDONED event with null operator_id refused 
+PASS - ABANDONED event requires reason_code from closed vocabulary 
+PASS - ABANDONED event requires reason_text 
+PASS - ABANDONED position requires incident reference (NULL abandoned_incident_id refused) 
+PASS - ABANDONED requires the incident to be resolved (unresolved refused at COMMIT) 
+PASS - cleanup: A2X4 OPEN -> CLOSED with trade (valid) 
+PASS - paper_trade_events: UPDATE refused 
+PASS - paper_trade_events: DELETE refused 
+PASS - paper_trade_events: TRUNCATE refused 
+PASS - paper_signal_decisions: UPDATE refused 
+PASS - paper_signal_decisions: DELETE refused 
+PASS - paper_signal_decisions: TRUNCATE refused 
+PASS - paper_signals: UPDATE refused (D-3) 
+PASS - paper_signals: DELETE refused (D-3) 
+PASS - paper_signals: TRUNCATE refused (FK or trigger, either acceptable) 
+PASS - paper_positions: TRUNCATE refused by statement trigger 
+FINDING - OPEN -> RECONCILE_REQUIRED without a lifecycle event is accepted at COMMIT | only ABANDONED transitions are checked at commit; other transitions rely on application code
+FINDING - OPEN -> CLOSED without an EXIT event is accepted at COMMIT | a closure with a trade link but no EXIT event is not rejected by the database
+FINDING - ABANDONED event inserted without a matching position change is accepted | the event trigger is on paper_positions only; an orphan ABANDONED event would pass COMMIT
+PASS - late-arriving trade does not convert the ABANDONED position 
+PASS - late-arriving trade is flagged by paper_abandoned_conflicts 
+
+CHECKS 39  PASSED 39  FAILED 0
+FINDINGS 3: OPEN -> RECONCILE_REQUIRED without a lifecycle event is accepted at COMMIT; OPEN -> CLOSED without an EXIT event is accepted at COMMIT; ABANDONED event inserted without a matching position change is accepted

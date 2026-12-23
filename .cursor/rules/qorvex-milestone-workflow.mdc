@@ -1,0 +1,46 @@
+---
+description: QORVEX consolidated milestone execution model, governance and activation boundaries
+alwaysApply: true
+---
+
+# QORVEX milestone workflow
+
+Default: one substantial prompt = one complete engineering milestone. When implementation is
+authorised, do not stop after inspection or design; deliver working, tested capability.
+
+## Stages (within one assignment)
+1. Inspect architecture/dependencies and `git status --short --untracked-files=all` (save a baseline).
+2. Identify all involved files; establish the design; implement all related components and mappings.
+3. Run focused tests while implementing; fix implementation-related failures.
+4. Run the relevant regression suite once at the milestone boundary (not after every edit).
+5. Safety + Git checks; produce the report.
+
+Use internal work packages: dependent ones sequentially; genuinely independent research/review via
+parallel subagents. Never let parallel agents edit the same files. Reuse verified findings; don't
+rescan unrelated directories or repeat passing tests unaffected by changes.
+
+On a failing test, classify it first: implementation-related, pre-existing, or environment-dependent
+(prove pre-existing against the baseline before claiming it).
+
+## Governance (always)
+- Preserve all user work: never discard, overwrite, stash, stage, commit, or use destructive Git.
+- Real execution stays disabled; no broker order placement/modification/cancellation.
+- No owner risk-config changes; never expose secrets/DSNs; respect the historical CSV licensing block.
+- Synthetic tests only: `scripts\run_isolated_tests.py` (DSN withheld, protected paths/PostgreSQL
+  blocked), `QT_QPA_PLATFORM=offscreen`, `isolation.install()` in `setUpModule`.
+- The supervisor restarts the collector from on-disk code: never edit modules in the collector's
+  import closure (`src.integrations.kite.collector_cli`) without restart approval; verify the closure.
+- The engine is the sole writer of decisions and execution state; no trading logic in the UI.
+
+## Activation boundaries (implement and test up to these, then stop with instructions)
+Database migrations, production DB writes, engine/collector/supervisor restarts, broker auth changes,
+PAPER session activation, real execution activation.
+
+Stop and ask only for: material design changes, production-data risk, migrations/restarts, safety
+boundary changes, missing permissions/evidence, or a blocker making safe implementation impossible.
+Resolve minor decisions within the approved design without interrupting.
+
+## Milestone report
+Deliverables; files changed; focused tests and results; regression results; existing vs new failures;
+Git status before/after; safety verification (risk hash, gates, process PIDs); remaining blockers;
+next recommended milestone.

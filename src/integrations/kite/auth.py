@@ -207,3 +207,33 @@ class KiteAuthService:
             profile=profile,
             token_store_path=str(stored_path),
         )
+
+    def session_status(self) -> dict[str, object]:
+        """Return operator-visible Kite session status without exposing tokens."""
+        recovery_cmd = r".\.venv\Scripts\python.exe -m src.integrations.kite --timeout-seconds 300"
+        try:
+            profile = self.verify_stored_session()
+            return {
+                "valid": True,
+                "status": "VALID",
+                "user_id": profile.user_id,
+                "exchanges": tuple(profile.exchanges),
+                "recovery_instruction": None,
+            }
+        except KiteSessionExpiredError as exc:
+            return {
+                "valid": False,
+                "status": "EXPIRED_OR_MISSING",
+                "user_id": None,
+                "exchanges": (),
+                "error": str(exc),
+                "recovery_instruction": f"Run interactive login with 2FA: {recovery_cmd}",
+            }
+
+    def logout_local_session(self) -> bool:
+        """Invalidate/remove locally persisted Kite session file without printing secrets."""
+        path = getattr(self.token_store, "path", None)
+        if path is not None and path.exists():
+            path.unlink()
+            return True
+        return False

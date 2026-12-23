@@ -1,0 +1,402 @@
+warning: in the working copy of 'config/nse_calendar.json', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/config/nse_calendar.json b/config/nse_calendar.json[m
+[1mindex e884144..ca833d0 100644[m
+[1m--- a/config/nse_calendar.json[m
+[1m+++ b/config/nse_calendar.json[m
+[36m@@ -4,7 +4,393 @@[m
+   "timezone": "Asia/Kolkata",[m
+   "default_open": "09:15:00",[m
+   "default_close": "15:30:00",[m
+[31m-  "default_source": "NSE default regular schedule (unverified template; populate with official NSE circulars)",[m
+[31m-  "verified_date_ranges": [],[m
+[31m-  "entries": [][m
+[32m+[m[32m  "default_source": "NSE Equity Market regular schedule (verified 2024-01-01 to 2026-12-31 via nseindia.com circulars; verified_on=2026-12-09)",[m
+[32m+[m[32m  "verified_date_ranges": [[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "start": "2024-01-01",[m
+[32m+[m[32m      "end": "2026-12-31"[m
+[32m+[m[32m    }[m
+[32m+[m[32m  ],[m
+[32m+[m[32m  "entries": [[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-01-20",[m
+[32m+[m[32m      "session_type": "REGULAR",[m
+[32m+[m[32m      "open_time": "09:15:00",[m
+[32m+[m[32m      "close_time": "15:30:00",[m
+[32m+[m[32m      "source": "NSE/MSD/60340 (published 2024-01-19, https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Saturday makeup full regular trading session replacing Jan 22, 2024 holiday."[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-01-22",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Circular on Ram Mandir Pran Pratishtha holiday (published 2024-01-19, https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Exceptional Maharashtra public holiday (Ram Mandir Pran Pratishtha)."[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-01-26",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Republic Day"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-03-02",[m
+[32m+[m[32m      "session_type": "SPECIAL",[m
+[32m+[m[32m      "open_time": "09:15:00",[m
+[32m+[m[32m      "close_time": "12:30:00",[m
+[32m+[m[32m      "source": "NSE Special Live Trading Session DR Switchover Circular (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Saturday DR site switchover: Session 1 Primary 09:15-10:00 IST, Session 2 DR 11:30-12:30 IST (10:00-11:30 intraday switchover break)."[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-03-08",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Mahashivratri"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-03-25",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Holi"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-03-29",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Good Friday"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-04-11",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Id-Ul-Fitr (Ramadan Eid)"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-04-17",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Shri Ram Navmi"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-05-01",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Maharashtra Day"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-05-18",[m
+[32m+[m[32m      "session_type": "SPECIAL",[m
+[32m+[m[32m      "open_time": "09:15:00",[m
+[32m+[m[32m      "close_time": "12:30:00",[m
+[32m+[m[32m      "source": "NSE Special Live Trading Session DR Switchover Circular (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Saturday DR site switchover: Session 1 Primary 09:15-10:00 IST, Session 2 DR 11:30-12:30 IST (10:00-11:30 intraday switchover break)."[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-05-20",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Parliamentary Elections Additional Holiday Circular (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Parliamentary Elections (Mumbai polling holiday)"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-06-17",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Bakri Id"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-07-17",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Moharram"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-08-15",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Independence Day / Parsi New Year"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-10-02",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Mahatma Gandhi Jayanti"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-11-01",[m
+[32m+[m[32m      "session_type": "MUHURAT",[m
+[32m+[m[32m      "open_time": "18:00:00",[m
+[32m+[m[32m      "close_time": "19:00:00",[m
+[32m+[m[32m      "source": "NSE Diwali Laxmi Pujan Muhurat Trading Circular Samvat 2081 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Diwali Laxmi Pujan Muhurat Trading (normal market 18:00-19:00 IST)."[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-11-15",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Gurunanak Jayanti"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2024-12-25",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2024 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Christmas"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-02-01",[m
+[32m+[m[32m      "session_type": "SPECIAL",[m
+[32m+[m[32m      "open_time": "09:15:00",[m
+[32m+[m[32m      "close_time": "15:30:00",[m
+[32m+[m[32m      "source": "NSE Special Live Trading Session Union Budget 2025 Circular (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Saturday Union Budget special live trading session (09:15-15:30 IST)."[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-02-26",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Mahashivratri"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-03-14",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Holi"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-03-31",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Id-Ul-Fitr (Ramadan Eid)"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-04-10",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Shri Mahavir Jayanti"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-04-14",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Dr. Baba Saheb Ambedkar Jayanti"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-04-18",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Good Friday"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-05-01",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Maharashtra Day"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-08-15",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Independence Day"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-08-27",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Ganesh Chaturthi"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-10-02",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Mahatma Gandhi Jayanti / Dussehra"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-10-21",[m
+[32m+[m[32m      "session_type": "MUHURAT",[m
+[32m+[m[32m      "open_time": "13:45:00",[m
+[32m+[m[32m      "close_time": "14:45:00",[m
+[32m+[m[32m      "source": "NSE Diwali Laxmi Pujan Muhurat Trading Circular Samvat 2082 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Diwali Laxmi Pujan Muhurat Trading (afternoon slot 13:45-14:45 IST)."[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-10-22",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Diwali-Balipratipada"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-11-05",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Prakash Gurpurb Sri Guru Nanak Dev"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2025-12-25",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2025 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Christmas"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-01-15",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Municipal Corporation Election Holiday Circular (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Maharashtra Municipal Corporation Election holiday"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-01-26",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Republic Day"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-02-01",[m
+[32m+[m[32m      "session_type": "SPECIAL",[m
+[32m+[m[32m      "open_time": "09:15:00",[m
+[32m+[m[32m      "close_time": "15:30:00",[m
+[32m+[m[32m      "source": "NSE Special Live Trading Session Union Budget 2026 Circular (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Sunday Union Budget special live trading session (09:15-15:30 IST)."[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-03-03",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Holi"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-03-26",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Shri Ram Navami"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-03-31",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Shri Mahavir Jayanti"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-04-03",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Good Friday"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-04-14",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Dr. Baba Saheb Ambedkar Jayanti"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-05-01",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Maharashtra Day"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-05-28",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Bakri Id"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-06-26",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Muharram"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-09-14",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Ganesh Chaturthi"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-10-02",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Mahatma Gandhi Jayanti"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-10-20",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Dussehra"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-11-08",[m
+[32m+[m[32m      "session_type": "MUHURAT",[m
+[32m+[m[32m      "open_time": "14:20:00",[m
+[32m+[m[32m      "close_time": "15:30:00",[m
+[32m+[m[32m      "source": "NSE Diwali Laxmi Pujan Muhurat Trading Circular Samvat 2083 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Sunday Diwali Laxmi Pujan Muhurat Trading (normal market 14:20-15:30 IST)."[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-11-10",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Diwali-Balipratipada"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-11-24",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Prakash Gurpurb Sri Guru Nanak Dev"[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      "trading_date": "2026-12-25",[m
+[32m+[m[32m      "session_type": "HOLIDAY",[m
+[32m+[m[32m      "source": "NSE Equity Trading Holidays 2026 (https://www.nseindia.com, verified 2026-12-09)",[m
+[32m+[m[32m      "verification_status": "VERIFIED",[m
+[32m+[m[32m      "notes": "Christmas"[m
+[32m+[m[32m    }[m
+[32m+[m[32m  ][m
+ }[m

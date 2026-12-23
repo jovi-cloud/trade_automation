@@ -552,6 +552,8 @@ class CollectorPersistenceIntegrationTests(unittest.TestCase):
                     ],
                 )
             time.sleep(0.15)
+            # Exhaustion must not stop the collector by itself (P0.4 D3); only the explicit stop below does.
+            self.assertFalse(collector._stop_event.is_set())
             collector.stop()
 
             summary = collector.status_summary()

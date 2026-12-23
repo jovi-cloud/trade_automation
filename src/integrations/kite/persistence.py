@@ -39,6 +39,13 @@ class PersistenceStatus:
     last_persistence_error: str | None
     pending_timestamps: tuple
     persistence_shutdown_clean: bool
+    rejected_enqueues: int = 0
+    # True when builder-pending candles could not be inspected safely (live worker still alive).
+    # unpersisted_candles is then a lower bound from the persistence queues only.
+    builder_pending_unknown: bool = False
+    # Cumulative evidence (never reset): times capacity was reached, and times it was confirmed recovered.
+    capacity_episodes: int = 0
+    capacity_recoveries: int = 0
 
 
 class LiveCandlePersistenceWorker:
@@ -98,17 +105,25 @@ class LiveCandlePersistenceWorker:
         self.overflow_events = 0
         self.persisted_candles = 0
         self.persistence_errors = 0
+        # Count of enqueue() calls that returned False (P0.4 D2). Recovery does not call enqueue().
+        self.rejected_enqueues = 0
+        self.capacity_episodes = 0
+        self.capacity_recoveries = 0
+        # Builder ownership (P0.4 D2 correction): once disabled it stays disabled, and the builder is never read.
+        self._builder_access_enabled = True
+        # Lock shared with the live-feed collector; guards every builder read and mutation (P0.4 D2).
+        self._builder_lock = threading.RLock()
+        self._builder_pending_unknown = False
         self.consecutive_failures = 0
         self.last_persistence_error = None
         self.persistence_shutdown_clean = True
 
     def _open_connection(self):
-        connect = self._connect
-        if connect is None:
-            from src.database.connection import get_connection
+        if self._connect is None:
+            from src.monitoring.nifty_ops_connection import NO_OPS_CONNECTOR_MESSAGE
 
-            connect = get_connection
-        return connect()
+            raise RuntimeError(NO_OPS_CONNECTOR_MESSAGE)
+        return self._connect()
 
     def _close_connection(self):
         conn = self._connection
@@ -135,12 +150,15 @@ class LiveCandlePersistenceWorker:
         return keys
 
     def _builder_unpersisted_locked(self):
-        if self._candle_source is None:
+        # Caller holds self._lock. Lock order is always self._lock -> builder lock, never the reverse.
+        if self._candle_source is None or not self._builder_access_enabled:
             return []
         known = self._committed_keys | self._active_keys_locked()
+        with self._builder_lock:
+            completed = tuple(self._candle_source.completed_candles())
         return [
             candle
-            for candle in self._candle_source.completed_candles()
+            for candle in completed
             if candle.is_complete and self._bar_key(candle) not in known
         ]
 
@@ -197,6 +215,12 @@ class LiveCandlePersistenceWorker:
             if key in self._committed_keys or key in self._active_keys_locked():
                 return True
 
+            if not self._builder_access_enabled:
+                # Shutdown disabled builder access, so combined capacity cannot be computed safely.
+                # Refuse rather than risk exceeding max_pending_candles; the candle is reported as unknown.
+                self.rejected_enqueues += 1
+                return False
+
             # Account for worker-held payloads; do not double-count this candle if
             # it is already present in _candle_source.completed_candles().
             builder_extra = [
@@ -206,16 +230,18 @@ class LiveCandlePersistenceWorker:
 
             if current_total >= self.max_pending_candles:
                 # Combined hard capacity is already full; do not exceed max_pending_candles.
-                self.capacity_exhausted = True
+                self._mark_capacity_exhausted_locked()
                 self.persistence_healthy = False
                 self.overflow_events += 1
+                self.rejected_enqueues += 1
                 trigger_callback = True
             elif current_total >= self._soft_limit:
                 # Retain full MarketBar payload in bounded _overflow_buffer within max_pending_candles.
                 self._overflow_buffer.append(bar)
-                self.capacity_exhausted = True
+                self._mark_capacity_exhausted_locked()
                 self.persistence_healthy = False
                 self.overflow_events += 1
+                self.rejected_enqueues += 1
                 trigger_callback = True
                 self._condition.notify_all()
             else:
@@ -227,7 +253,7 @@ class LiveCandlePersistenceWorker:
             self._emit(
                 f"CRITICAL: Persistence capacity exhausted "
                 f"(max_pending_candles={self.max_pending_candles}, "
-                f"overflow_events={self.overflow_events}); initiating controlled shutdown."
+                f"overflow_events={self.overflow_events}); backpressure engaged, tick processing paused until capacity recovers."
             )
             if self._on_capacity_exhausted is not None:
                 self._on_capacity_exhausted()
@@ -245,13 +271,6 @@ class LiveCandlePersistenceWorker:
                     break
                 bar = candle.to_market_bar(allow_unavailable_volume=True)
                 self._queue.append(bar)
-
-        if (
-            not self._overflow_buffer
-            and not self._builder_unpersisted_locked()
-            and self._worker_buffered_locked() < self._soft_limit
-        ):
-            self.capacity_exhausted = False
 
     def _next_batch_locked(self):
         self._recover_overflow_locked()
@@ -288,6 +307,22 @@ class LiveCandlePersistenceWorker:
             self._close_connection()
             raise
 
+    def _mark_capacity_exhausted_locked(self):
+        # Count an episode only on the transition into exhaustion; the cumulative counter is never reset.
+        if not self.capacity_exhausted:
+            self.capacity_episodes += 1
+        self.capacity_exhausted = True
+
+    def _capacity_clearable_locked(self):
+        # Capacity may clear only from a successful write with fully known, drained state.
+        return (
+            self._builder_access_enabled
+            and self.consecutive_failures == 0
+            and not self._overflow_buffer
+            and not self._builder_unpersisted_locked()
+            and self._worker_buffered_locked() < self._soft_limit
+        )
+
     def _handle_batch_success(self, batch):
         with self._lock:
             for bar in batch:
@@ -296,6 +331,9 @@ class LiveCandlePersistenceWorker:
             self.persisted_candles += len(batch)
             self.consecutive_failures = 0
             self._recover_overflow_locked()
+            if self.capacity_exhausted and self._capacity_clearable_locked():
+                self.capacity_exhausted = False
+                self.capacity_recoveries += 1
             if not self.capacity_exhausted:
                 self.persistence_healthy = True
             self._condition.notify_all()
@@ -312,9 +350,12 @@ class LiveCandlePersistenceWorker:
             if self.consecutive_failures == 1:
                 backoff = self.backoff_base_seconds
             else:
+                # Clamp the exponent: an unbounded power overflows float after ~1024 failures, which would
+                # raise inside the writer's error path and kill the writer thread (P0.4 D3 verification).
+                exponent = min(self.consecutive_failures - 1, 64)
                 backoff = min(
                     self.backoff_max_seconds,
-                    self.backoff_base_seconds * (2 ** (self.consecutive_failures - 1)),
+                    self.backoff_base_seconds * (2 ** exponent),
                 )
         self._emit(f"Persistence write failed ({err_text}); retrying in {backoff:.1f}s")
         return backoff
@@ -371,9 +412,17 @@ class LiveCandlePersistenceWorker:
                 self._handle_batch_failure(batch, error)
                 return False
 
-    def stop(self, *, timeout_seconds=DEFAULT_PERSIST_SHUTDOWN_TIMEOUT_SECONDS):
-        """Drain queued/retry-pending candles within timeout and report status."""
+    def stop(self, *, timeout_seconds=DEFAULT_PERSIST_SHUTDOWN_TIMEOUT_SECONDS, builder_safe=True):
+        """Drain queued/retry-pending candles within timeout and report status.
+
+        builder_safe=False means the live-feed worker may still use the candle builder. The builder is then
+        never read again (by this method or the writer thread), its pending candles are reported as unknown,
+        and shutdown is not clean. Queued persistence work is still drained.
+        """
         with self._lock:
+            if not builder_safe:
+                self._builder_access_enabled = False
+                self._builder_pending_unknown = True
             self._stop_requested = True
             self._condition.notify_all()
             thread = self._thread
@@ -394,7 +443,9 @@ class LiveCandlePersistenceWorker:
 
         with self._lock:
             unpersisted = self._total_buffered_locked()
-            self.persistence_shutdown_clean = (not thread_alive) and (unpersisted == 0)
+            self.persistence_shutdown_clean = (
+                (not thread_alive) and (unpersisted == 0) and not self._builder_pending_unknown
+            )
         return self.status()
 
     def is_writer_alive(self):
@@ -422,6 +473,10 @@ class LiveCandlePersistenceWorker:
                 capacity_exhausted=self.capacity_exhausted,
                 overflow_events=self.overflow_events,
                 persistence_errors=self.persistence_errors,
+                rejected_enqueues=self.rejected_enqueues,
+                builder_pending_unknown=self._builder_pending_unknown,
+                capacity_episodes=self.capacity_episodes,
+                capacity_recoveries=self.capacity_recoveries,
                 last_persistence_error=self.last_persistence_error,
                 pending_timestamps=tuple(timestamps),
                 persistence_shutdown_clean=self.persistence_shutdown_clean,

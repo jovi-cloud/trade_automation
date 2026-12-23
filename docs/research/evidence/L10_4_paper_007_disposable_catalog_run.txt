@@ -1,0 +1,56 @@
+PASS - migration 006 applied to disposable DB (pre-state) 
+PASS - apply 007 succeeds in disposable DB 
+PASS - re-apply 007 refused by precheck 
+PASS - expected 007 tables exist 
+PASS - positive: OPEN position with ENTRY event 
+PASS - positive: OPEN -> RECONCILE_REQUIRED -> OPEN allowed 
+PASS - positive: close links position, EXIT event and 006 trade atomically 
+PASS - reject: UPDATE paper_trade_events 
+PASS - reject: DELETE paper_trade_events 
+PASS - reject: TRUNCATE paper_trade_events 
+PASS - reject: UPDATE paper_signal_decisions 
+PASS - reject: DELETE paper_signal_decisions 
+PASS - reject: TRUNCATE paper_signal_decisions 
+PASS - reject: duplicate signal content in same session 
+PASS - reject: second decision for same signal 
+PASS - reject: replayed event (duplicate event_key) 
+PASS - reject: position for a signal already positioned 
+PASS - reject: position for unknown signal 
+PASS - positive: first active position after close accepted 
+PASS - reject: second ACTIVE position for same symbol 
+PASS - reject: CLOSED without trade link 
+PASS - reject: LONG with stop above entry 
+PASS - reject: display-form symbol 
+PASS - reject: lowercase direction 
+PASS - reject: EXIT event without trade link 
+PASS - reject: runner state for other symbol 
+PASS - reject: resolved incident without timestamp 
+PASS - reject: second open incident of same type 
+PASS - reject: report unit not INDEX_POINTS 
+PASS - 006 completed trade intact after 007 writes 
+PASS - rollback refused while active position exists 
+PASS - setup: no active positions remain 
+PASS - rollback applies when no active positions 
+PASS - after rollback: all 007 tables removed 
+PASS - after rollback: guard function removed 
+PASS - after rollback: 006 trade rows retained (3) 
+PASS - after rollback: instruments untouched 
+PASS - rollback re-runnable as no-op 
+PASS - 007 re-applies cleanly after rollback 
+
+TOTAL 38  PASSED 38  FAILED 0
+
+PASS - behaviour script (38 checks) exits 0 
+PASS - post-007 catalog matches expected specification 
+PASS - pre-existing objects (006, instruments) unchanged by 007 
+PASS - tx: failed transaction leaves no partial state or event 
+PASS - tx: committed state change and event both persist 
+PASS - tx: invalid close refused by constraint, nothing persisted 
+PASS - tx: legitimate close persists position, trade and EXIT event together 
+PASS - rollback 007 applied to disposable DB 
+PASS - catalog after rollback equals pre-007 catalog exactly 
+PASS - 007 re-applied to disposable DB 
+PASS - catalog after re-apply equals first post-007 catalog exactly 
+PASS - re-applied catalog matches expected specification 
+
+TOTAL 13  PASSED 13  FAILED 0

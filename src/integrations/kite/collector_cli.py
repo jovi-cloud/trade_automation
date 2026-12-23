@@ -63,6 +63,94 @@ def _token_fingerprint(token_store):
     return digest
 
 
+# ---------------------------------------------------------------------------
+# Exit status (P0.4 Deliverable 1). Documented outcomes:
+#   0   clean shutdown; no failure recorded
+#   1   startup or authentication failure (unchanged existing behaviour)
+#   10  persistence capacity exhaustion still unresolved at exit (recovered exhaustion does not count)
+#   11  other unclean shutdown: shutdown not clean, final flush failed, threads alive, or raw ticks left unprocessed
+#   12  candles remain unpersisted at process exit (takes precedence over 11)
+#   13  terminal reconnect exhaustion: the WebSocket gave up after its configured attempts
+# Precedence when several apply: 1 > 10 > 13 > 12 > 11. Every applicable reason is reported.
+# Temporary disconnects and recoverable reconnect attempts are not terminal and do not change the code.
+# ---------------------------------------------------------------------------
+EXIT_OK = 0
+EXIT_STARTUP_OR_AUTH_FAILED = 1
+EXIT_CAPACITY_EXHAUSTED = 10
+EXIT_SHUTDOWN_UNCLEAN = 11
+EXIT_UNPERSISTED_CANDLES = 12
+EXIT_RECONNECT_EXHAUSTED = 13
+
+REASON_AUTH = "auth_session_error"
+REASON_CAPACITY = "persistence_capacity_exhausted"
+REASON_RECONNECT_EXHAUSTED = "reconnect_exhausted"
+REASON_SHUTDOWN_UNCLEAN = "shutdown_unclean"
+REASON_FINAL_FLUSH_FAILED = "final_flush_failed"
+REASON_THREADS_ALIVE = "threads_alive"
+REASON_UNPERSISTED = "unpersisted_candles"
+REASON_UNPROCESSED_TICKS = "unprocessed_ticks_at_shutdown"
+
+
+def evaluate_exit_outcome(
+    *,
+    runtime_auth_error,
+    capacity_triggered,
+    capacity_exhausted,
+    shutdown_clean,
+    final_flush_errors,
+    alive_threads,
+    unpersisted_candles,
+    reconnect_exhausted=False,
+    unprocessed_ticks=0,
+):
+    """Return (exit_code, reasons). Pure: reasons are in a fixed order, and the code follows the precedence above."""
+    reasons = []
+    if runtime_auth_error:
+        reasons.append(REASON_AUTH)
+    if capacity_triggered or capacity_exhausted:
+        reasons.append(REASON_CAPACITY)
+    if reconnect_exhausted:
+        reasons.append(REASON_RECONNECT_EXHAUSTED)
+    if not shutdown_clean:
+        reasons.append(REASON_SHUTDOWN_UNCLEAN)
+    if final_flush_errors > 0:
+        reasons.append(REASON_FINAL_FLUSH_FAILED)
+    if alive_threads:
+        reasons.append(REASON_THREADS_ALIVE)
+    if unprocessed_ticks > 0:
+        reasons.append(REASON_UNPROCESSED_TICKS)
+    if unpersisted_candles > 0:
+        reasons.append(REASON_UNPERSISTED)
+
+    if runtime_auth_error:
+        code = EXIT_STARTUP_OR_AUTH_FAILED
+    elif capacity_triggered or capacity_exhausted:
+        code = EXIT_CAPACITY_EXHAUSTED
+    elif reconnect_exhausted:
+        code = EXIT_RECONNECT_EXHAUSTED
+    elif unpersisted_candles > 0:
+        code = EXIT_UNPERSISTED_CANDLES
+    elif (not shutdown_clean) or final_flush_errors > 0 or alive_threads or unprocessed_ticks > 0:
+        code = EXIT_SHUTDOWN_UNCLEAN
+    else:
+        code = EXIT_OK
+    return code, tuple(reasons)
+
+
+def _persistence_snapshot(collector):
+    """Read-only persistence facts for exit evaluation. Collectors without persistence report zeros."""
+    worker = getattr(collector, "persistence_worker", None)
+    if worker is None:
+        return {"persistence_errors": 0, "unpersisted_candles": 0, "capacity_exhausted": False}
+    status = worker.status()
+    return {
+        "persistence_errors": int(status.persistence_errors),
+        "unpersisted_candles": int(status.unpersisted_candles),
+        "capacity_exhausted": bool(status.capacity_exhausted),
+    }
+
+
+
 class SessionRenewalWatcher:
     """Detects renewed Kite sessions on disk, verifies them, and wakes reconciler."""
 
@@ -131,8 +219,8 @@ def main(argv=None):
     parser.add_argument(
         "--status-interval-seconds",
         type=int,
-        default=30,
-        help="Seconds between periodic status lines (default: 30).",
+        default=5,
+        help="Seconds between periodic status lines (default: 5).",
     )
     parser.add_argument(
         "--queue-size",
@@ -177,6 +265,27 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     try:
+        ops_connect = None
+        if args.persist or args.reconcile:
+            from src.monitoring.nifty_ops_connection import (
+                NIFTY_OPS_DSN_ENV,
+                NiftyOpsTargetError,
+                nifty_ops_connect_factory,
+                require_nifty_ops_dsn,
+            )
+
+            try:
+                require_nifty_ops_dsn()
+            except NiftyOpsTargetError:
+                print(
+                    f"[NIFTY-LIVE] Startup failed: {NIFTY_OPS_DSN_ENV} is not set; "
+                    "refusing DB_* fallback",
+                    flush=True,
+                )
+                return 1
+            # Transactional writes require autocommit=False (repository does not commit).
+            ops_connect = nifty_ops_connect_factory(autocommit=False)
+
         config = load_kite_config()
         secrets = tuple(s for s in (config.api_key, config.api_secret) if s)
         calendar = load_runtime_calendar(args.calendar_path)
@@ -185,6 +294,7 @@ def main(argv=None):
         )
         persistence_worker = (
             LiveCandlePersistenceWorker(
+                connect=ops_connect,
                 secrets=secrets,
                 on_status=lambda msg: print(f"[NIFTY-LIVE] {msg}", flush=True),
             )
@@ -194,6 +304,7 @@ def main(argv=None):
         reconciler = (
             NiftyHistoricalReconciler(
                 KiteMarketDataProvider(config),
+                connect=ops_connect,
                 sweep_interval_seconds=args.reconcile_sweep_seconds,
                 calendar=calendar,
                 secrets=secrets,
@@ -236,6 +347,7 @@ def main(argv=None):
         if sig is not None:
             signal.signal(sig, _handle_signal)
 
+    runtime_auth_error = False
     try:
         collector.start(threaded_ticker=True)
         started_at = time.monotonic()
@@ -266,20 +378,38 @@ def main(argv=None):
             time.sleep(0.25)
     except KiteAuthError as error:
         print(f"[NIFTY-LIVE] Collector error: {error}", flush=True)
-        return 1
+        runtime_auth_error = True
     finally:
+        # Snapshot before stop so only failures that occur during shutdown count as final-flush failures.
+        errors_before_stop = _persistence_snapshot(collector)["persistence_errors"]
         collector.stop()
+        after_stop = _persistence_snapshot(collector)
+        exit_code, exit_reasons = evaluate_exit_outcome(
+            runtime_auth_error=runtime_auth_error,
+            # Recovered exhaustion must not exit 10: only exhaustion still active at exit (capacity_exhausted) counts.
+        capacity_triggered=False,
+            capacity_exhausted=after_stop["capacity_exhausted"],
+            shutdown_clean=bool(getattr(collector, "shutdown_clean", True)),
+            final_flush_errors=max(0, after_stop["persistence_errors"] - errors_before_stop),
+            alive_threads=tuple(getattr(collector, "alive_threads_after_shutdown", ()) or ()),
+            unpersisted_candles=after_stop["unpersisted_candles"],
+            reconnect_exhausted=bool(getattr(collector, "noreconnect_triggered", False)),
+            unprocessed_ticks=int(getattr(collector, "unprocessed_ticks_at_shutdown", 0) or 0),
+        )
         final_summary = collector.status_summary()
         session_info = calendar.get_session(datetime.now(IST).date())
         final_summary["calendar_configured"] = True
         final_summary["calendar_path"] = str(args.calendar_path)
         final_summary["calendar_session_type"] = session_info.session_type
         final_summary["calendar_verification_status"] = session_info.verification_status
+        # Added alongside the collector's own fields; existing keys (e.g. shutdown_clean) are not replaced.
+        final_summary["exit_code"] = exit_code
+        final_summary["exit_reasons"] = list(exit_reasons)
         print(f"[NIFTY-LIVE] final_status={final_summary}", flush=True)
         _append_status_jsonl(
             args.status_log_path, "final_status", final_summary, secrets=secrets
         )
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

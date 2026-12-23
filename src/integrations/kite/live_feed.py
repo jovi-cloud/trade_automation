@@ -96,9 +96,25 @@ class NiftyLiveCollector:
             if candle_builder is not None
             else LiveCandleBuilder(
                 allowed_symbols=(self.SYMBOL,),
-                on_late_tick=self._handle_late_tick,
+                on_late_tick=self._record_late_tick_event,
             )
         )
+        # Guards every candle-builder operation. Never held while calling into the persistence worker.
+        self._builder_lock = threading.RLock()
+        # Late-tick events recorded by the builder callback under _builder_lock; dispatched after release.
+        self._pending_late_ticks = []
+        # Callback of an injected LiveCandleBuilder, taken over so it runs deferred, outside _builder_lock.
+        self._injected_late_callback = None
+        if candle_builder is not None:
+            if not isinstance(candle_builder, LiveCandleBuilder):
+                raise ValueError(
+                    "injected candle_builder must be a LiveCandleBuilder so its late-tick callback "
+                    "can be deferred outside the builder lock"
+                )
+            injected_callback = candle_builder._on_late_tick
+            if injected_callback is not None:
+                self._injected_late_callback = injected_callback
+                candle_builder._on_late_tick = self._record_late_tick_event
         self.max_queue_size = max_queue_size
         self.poll_interval_seconds = float(poll_interval_seconds)
         self.close_timeout_seconds = float(close_timeout_seconds)
@@ -110,8 +126,16 @@ class NiftyLiveCollector:
         if self.persistence_worker is not None:
             if getattr(self.persistence_worker, "_on_capacity_exhausted", None) is None:
                 self.persistence_worker._on_capacity_exhausted = self._handle_capacity_exhausted
+            # Shared builder ownership: refuse a worker bound to a different builder rather than leave it
+            # with its own lock (P0.4 D2 acceptance). Unset sources are bound to this collector's builder.
             if getattr(self.persistence_worker, "_candle_source", None) is None:
                 self.persistence_worker._candle_source = self.candle_builder
+            elif self.persistence_worker._candle_source is not self.candle_builder:
+                raise ValueError(
+                    "persistence worker reads a different candle builder than this collector; "
+                    "builder synchronization cannot be guaranteed"
+                )
+            self.persistence_worker._builder_lock = self._builder_lock
         self._on_completed_candle = on_completed_candle
         self._on_status = on_status
         self._clock = clock if clock is not None else (lambda: datetime.now(IST))
@@ -133,11 +157,47 @@ class NiftyLiveCollector:
         self.noreconnect_triggered = False
         self.shutdown_clean = True
         self.alive_threads_after_shutdown = ()
+        # Sticky: set when persistence capacity exhaustion stops the collector (P0.4 exit status).
+        self.capacity_stop_triggered = False
+        # P0.4 D2 accounting. rejected_candle_enqueues: completed candles whose persistence enqueue returned False
+        # (they stay in the builder/overflow for recovery). unprocessed_ticks_at_shutdown: raw ticks still queued
+        # when shutdown ended. forming_candles_skipped_at_shutdown: None when not safely readable.
+        self.rejected_candle_enqueues = 0
+        # Backpressure state (P0.4 D3). Explicit, observable, and resumes only on genuine persistence recovery.
+        self._backpressure_active = False
+        self.backpressure_episodes = 0
+        self.backpressure_recoveries = 0
+        self.backpressure_dropped_ticks = 0
+        self.unprocessed_ticks_at_shutdown = 0
+        self.forming_candles_skipped_at_shutdown = None
         self._secrets = (self.config.api_secret,)
+
+    def _locked_forming_count(self):
+        with self._builder_lock:
+            return len(self.candle_builder.forming_candles(self.SYMBOL))
 
     def _emit_status(self, message):
         if self._on_status is not None:
             self._on_status(redact_text(message, secrets=self._secrets))
+
+    def _record_late_tick_event(self, tick, late_buckets):
+        """Builder callback. Runs while _builder_lock is held, so it only records the event."""
+        self._pending_late_ticks.append((tick, late_buckets))
+
+    def _dispatch_late_ticks(self):
+        """Run late-tick handling (which may reach user callbacks) with no builder lock held, in recorded order.
+
+        An exception leaves any later events pending for the next dispatch.
+        """
+        while True:
+            with self._builder_lock:
+                if not self._pending_late_ticks:
+                    return
+                tick, late_buckets = self._pending_late_ticks.pop(0)
+            if self._injected_late_callback is not None:
+                self._injected_late_callback(tick, late_buckets)
+            else:
+                self._handle_late_tick(tick, late_buckets)
 
     def _handle_late_tick(self, tick, late_buckets):
         detail = ", ".join(
@@ -147,6 +207,7 @@ class NiftyLiveCollector:
             tick.symbol,
             timestamp=tick.received_at,
             message=f"Late tick for finalised bucket(s): {detail}",
+            from_validated=True,
         )
 
     def _resolve_nifty(self):
@@ -174,6 +235,8 @@ class NiftyLiveCollector:
                 self._queue.put_nowait((received_at, raw))
             except queue.Full:
                 self.dropped_ticks += 1
+                if self._backpressure_active:
+                    self.backpressure_dropped_ticks += 1
 
     def _wire_callbacks(self, ticker):
         nifty_token = self.nifty_instrument.instrument_token
@@ -275,21 +338,46 @@ class NiftyLiveCollector:
         return self.persistence_worker.available_capacity() >= required
 
     def _handle_capacity_exhausted(self):
-        if not self._stop_event.is_set():
+        """Persistence capacity reached: record evidence and enter backpressure. Does not stop the collector."""
+        self.capacity_stop_triggered = True
+        self._update_backpressure()
+
+    def _update_backpressure(self):
+        """Sync the explicit backpressure state with live persistence headroom; emit only on transitions.
+
+        Returns True while backpressure is active. Recovery is taken from live persistence state, so a stale
+        status, a failed writer, or an unknown builder state cannot clear it.
+        """
+        active = not self._has_persistence_headroom()
+        if active and not self._backpressure_active:
+            self._backpressure_active = True
+            self.backpressure_episodes += 1
             self._emit_status(
-                "WARNING: Persistence capacity exhausted; initiating controlled collector shutdown."
+                "WARNING: persistence backpressure engaged; tick processing paused, collector still running."
             )
-        self._stop_event.set()
+        elif not active and self._backpressure_active:
+            self._backpressure_active = False
+            self.backpressure_recoveries += 1
+            self._emit_status(
+                "NOTICE: persistence capacity recovered; tick processing resumed. "
+                "Feed recovery is not complete until reconciliation confirms catch-up."
+            )
+        return active
 
     def _submit_completed_candles(self, candles):
         for candle in candles:
             if self.persistence_worker is not None:
-                self.persistence_worker.enqueue(candle)
+                accepted = self.persistence_worker.enqueue(candle)
+                if not accepted:
+                    # Rejected: the candle stays in the builder (and any overflow buffer) for recovery.
+                    # Recovery does not call enqueue(), so a later persisted candle is not counted again.
+                    self.rejected_candle_enqueues += 1
             if self._on_completed_candle is not None:
                 self._on_completed_candle(candle)
 
     def process_pending(self, *, now=None):
         """Drain queued ticks through L1 and L2; flush elapsed candles."""
+        self._update_backpressure()
         processed = 0
         backpressure_active = False
         while True:
@@ -311,21 +399,27 @@ class NiftyLiveCollector:
             if tick is None:
                 continue
             self.market_state.update(tick)
-            completed = self.candle_builder.process_tick(tick)
-            self._submit_completed_candles(completed)
+            with self._builder_lock:
+                completed = self.candle_builder.process_tick(tick)
+            try:
+                self._dispatch_late_ticks()
+            finally:
+                self._submit_completed_candles(completed)
 
         check_time = self._clock() if now is None else now
         if not backpressure_active and self._has_persistence_headroom():
-            flushed = self.candle_builder.flush(check_time)
+            with self._builder_lock:
+                flushed = self.candle_builder.flush(check_time)
             self._submit_completed_candles(flushed)
         self.monitor.check_staleness(self.SYMBOL, now=check_time)
         return processed
 
     def _worker_loop(self):
         while not self._stop_event.is_set():
-            if not self._has_persistence_headroom():
-                self._handle_capacity_exhausted()
-                break
+            if self._update_backpressure():
+                # Backpressure: pause tick consumption so the raw queue stays bounded, and poll for recovery.
+                self._stop_event.wait(self.poll_interval_seconds)
+                continue
             try:
                 received_at, raw_tick = self._queue.get(
                     timeout=self.poll_interval_seconds
@@ -338,8 +432,12 @@ class NiftyLiveCollector:
                 )
                 if tick is not None:
                     self.market_state.update(tick)
-                    completed = self.candle_builder.process_tick(tick)
-                    self._submit_completed_candles(completed)
+                    with self._builder_lock:
+                        completed = self.candle_builder.process_tick(tick)
+                    try:
+                        self._dispatch_late_ticks()
+                    finally:
+                        self._submit_completed_candles(completed)
             except queue.Empty:
                 pass
             self.process_pending()
@@ -447,11 +545,19 @@ class NiftyLiveCollector:
             worker.join(timeout=self.join_timeout_seconds)
             if worker.is_alive():
                 alive.append(worker.name or "nifty-live-worker")
+        worker_still_alive = worker is not None and worker.is_alive()
 
-        self.process_pending()
+        if worker_still_alive:
+            # Never run process_pending() or touch the candle builder while a worker thread may still use it.
+            self._emit_status(
+                "WARNING: live worker still alive after join; skipping final drain to avoid concurrent builder access."
+            )
+        else:
+            self.process_pending()
         if self.persistence_worker is not None:
             persist_status = self.persistence_worker.stop(
-                timeout_seconds=self.persist_shutdown_timeout_seconds
+                timeout_seconds=self.persist_shutdown_timeout_seconds,
+                builder_safe=not worker_still_alive,
             )
             if self.persistence_worker.is_writer_alive():
                 alive.append("kite-bar-persister")
@@ -472,6 +578,15 @@ class NiftyLiveCollector:
             if not rec_status.reconcile_shutdown_clean or alive:
                 self.shutdown_clean = False
 
+        # Shutdown accounting (P0.4 D2). Forming candles are never persisted by design; they are reported here.
+        self.unprocessed_ticks_at_shutdown = self._queue.qsize()
+        if worker_still_alive:
+            self.forming_candles_skipped_at_shutdown = None
+        else:
+            self.forming_candles_skipped_at_shutdown = self._locked_forming_count()
+        if self.unprocessed_ticks_at_shutdown > 0:
+            self.shutdown_clean = False
+
         if not self.shutdown_clean:
             self._emit_status(
                 f"WARNING: NIFTY live collector shutdown incomplete; "
@@ -484,22 +599,39 @@ class NiftyLiveCollector:
         """Return a non-sensitive status dictionary (no secrets or tokens)."""
         health = self.monitor.snapshot()
         latest = self.market_state.get(self.SYMBOL)
-        completed_1m = self.candle_builder.completed_candles("1m", self.SYMBOL)
-        completed_5m = self.candle_builder.completed_candles("5m", self.SYMBOL)
+        with self._builder_lock:
+            completed_1m = self.candle_builder.completed_candles("1m", self.SYMBOL)
+            completed_5m = self.candle_builder.completed_candles("5m", self.SYMBOL)
+            late_ticks = self.candle_builder.late_ticks
+            late_by_tf = dict(self.candle_builder.late_ticks_by_timeframe)
+            forming_1m = len(self.candle_builder.forming_candles(self.SYMBOL, "1m"))
+            forming_5m = len(self.candle_builder.forming_candles(self.SYMBOL, "5m"))
+        # Heartbeat for supervisor JSONL assessment. Never invent "now" when no tick exists.
+        last_tick_at = self.monitor.last_received_at(self.SYMBOL)
         summary = {
             "symbol": self.SYMBOL,
             "connected": health.connected,
+            "validated_ticks": health.validated_ticks,
             "accepted_ticks": health.accepted_ticks,
             "rejected_ticks": health.rejected_ticks,
+            "duplicate_ticks": health.duplicate_ticks,
             "issue_counts": health.issue_counts,
-            "late_ticks": self.candle_builder.late_ticks,
-            "late_ticks_by_timeframe": dict(self.candle_builder.late_ticks_by_timeframe),
+            "late_ticks": late_ticks,
+            "late_ticks_by_timeframe": late_by_tf,
             "dropped_ticks": self.dropped_ticks,
+            "rejected_candle_enqueues": self.rejected_candle_enqueues,
+            "unprocessed_ticks_at_shutdown": self.unprocessed_ticks_at_shutdown,
+            "forming_candles_skipped_at_shutdown": self.forming_candles_skipped_at_shutdown,
+            "backpressure_active": self._backpressure_active,
+            "backpressure_episodes": self.backpressure_episodes,
+            "backpressure_recoveries": self.backpressure_recoveries,
+            "backpressure_dropped_ticks": self.backpressure_dropped_ticks,
             "disconnect_count": health.disconnect_count,
             "reconnect_attempts": self.reconnect_attempts,
+            "last_tick_at": None if last_tick_at is None else last_tick_at.isoformat(),
             "latest_price": str(latest.last_price) if latest is not None else None,
-            "forming_1m": len(self.candle_builder.forming_candles(self.SYMBOL, "1m")),
-            "forming_5m": len(self.candle_builder.forming_candles(self.SYMBOL, "5m")),
+            "forming_1m": forming_1m,
+            "forming_5m": forming_5m,
             "completed_1m": len(completed_1m),
             "completed_5m": len(completed_5m),
             "latest_1m_timestamp": completed_1m[-1].timestamp.isoformat() if completed_1m else None,
@@ -516,6 +648,10 @@ class NiftyLiveCollector:
                     "persistence_healthy": persist.persistence_healthy,
                     "persisted_candles": persist.persisted_candles,
                     "unpersisted_candles": persist.unpersisted_candles,
+                    "rejected_enqueues": persist.rejected_enqueues,
+                    "persistence_capacity_episodes": persist.capacity_episodes,
+                    "persistence_capacity_recoveries": persist.capacity_recoveries,
+                    "builder_pending_unknown": persist.builder_pending_unknown,
                     "max_pending_candles": persist.max_pending_candles,
                     "capacity_exhausted": persist.capacity_exhausted,
                     "overflow_events": persist.overflow_events,
@@ -548,6 +684,12 @@ class NiftyLiveCollector:
                     "historical_api_calls_succeeded": rec.historical_api_calls_succeeded,
                     "historical_api_calls_failed": rec.historical_api_calls_failed,
                     "caught_up": rec.caught_up,
+                    "calendar_coverage_unknown": rec.calendar_coverage_unknown,
+                    "retry_pending_windows": rec.retry_pending_windows,
+                    "in_flight_windows": rec.in_flight_windows,
+                    "unresolved_gap_windows": rec.unresolved_gap_windows,
+                    "unresolved_missing_bars": rec.unresolved_missing_bars,
+                    "exhausted_gap_windows": rec.exhausted_gap_windows,
                     "bars_inserted_1m": rec.bars_inserted_1m,
                     "bars_inserted_5m": rec.bars_inserted_5m,
                     "bars_upgraded_1m": rec.bars_upgraded_1m,

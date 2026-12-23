@@ -157,6 +157,12 @@ def _healthy_reconcile_status(**overrides) -> ReconciliationStatus:
     return ReconciliationStatus(**defaults)
 
 
+# Explicit evidence for tests that are not about persistence or reconciliation. Missing evidence
+# is UNKNOWN (never healthy), so these tests declare the subsystems DISABLED instead.
+_DISABLED = {"persistence_enabled": False, "reconciliation_enabled": False}
+_PERSIST_OFF = {"persistence_enabled": False}
+
+
 class TestOperationalFeedHealthMonitoring(unittest.TestCase):
     """Covers all 20 required scenarios for Stage L5.5."""
 
@@ -214,7 +220,7 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
         now_ist = datetime(2030, 1, 4, 9, 20, 15, tzinfo=IST)
         monitor = LiveFeedHealthMonitor()
         monitor.record_disconnect("socket closed", at=now_ist)
-        report = self.assessor.assess(as_of=now_ist, monitor=monitor)
+        report = self.assessor.assess(as_of=now_ist, monitor=monitor, collector_summary=_DISABLED)
 
         self.assertEqual(report.overall_state, HEALTH_FEED_DISCONNECTED)
         self.assertEqual(report.tick_health.connection_state, CONNECTION_DISCONNECTED)
@@ -237,7 +243,7 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
         # 16:00 IST on verified regular day -> market closed; no ticks must NOT be stale!
         now_ist = datetime(2030, 1, 4, 16, 0, tzinfo=IST)
         monitor = LiveFeedHealthMonitor()
-        report = self.assessor.assess(as_of=now_ist, monitor=monitor)
+        report = self.assessor.assess(as_of=now_ist, monitor=monitor, collector_summary=_DISABLED)
 
         self.assertEqual(report.overall_state, HEALTH_MARKET_CLOSED)
         self.assertFalse(report.is_market_open)
@@ -247,7 +253,7 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
     def test_05_verified_holiday(self) -> None:
         now_ist = datetime(2030, 1, 7, 10, 0, tzinfo=IST)
         monitor = LiveFeedHealthMonitor()
-        report = self.assessor.assess(as_of=now_ist, monitor=monitor)
+        report = self.assessor.assess(as_of=now_ist, monitor=monitor, collector_summary=_DISABLED)
 
         self.assertEqual(report.overall_state, HEALTH_MARKET_HOLIDAY)
         self.assertEqual(report.session_type, SESSION_TYPE_HOLIDAY)
@@ -269,7 +275,9 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
                 datetime(2030, 1, 8, 9, 20, 8, tzinfo=IST),
             ],
         )
-        report = self.assessor.assess(as_of=now_ist, monitor=monitor, candle_builder=builder)
+        report = self.assessor.assess(
+            as_of=now_ist, monitor=monitor, candle_builder=builder, collector_summary=_DISABLED
+        )
 
         self.assertEqual(report.overall_state, HEALTH_SPECIAL_SESSION)
         self.assertTrue(report.is_market_open)
@@ -281,6 +289,7 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
         report = assessor.assess(
             as_of=datetime(2030, 1, 10, 10, 0, tzinfo=IST),
             monitor=LiveFeedHealthMonitor(),
+            collector_summary=_DISABLED,
         )
 
         self.assertEqual(report.overall_state, HEALTH_UNKNOWN)
@@ -346,6 +355,8 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
             as_of=now_ist,
             monitor=monitor,
             collector_summary={
+                "persistence_enabled": False,
+                "reconciliation_enabled": False,
                 "latest_1m_timestamp": datetime(2030, 1, 4, 9, 19, tzinfo=IST).isoformat(),
                 "latest_5m_timestamp": None,
                 "forming_1m": 1,
@@ -368,7 +379,9 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
         builder = LiveCandleBuilder(allowed_symbols=("NIFTY",))
         _feed_live_ticks(monitor, builder, [datetime(2030, 1, 4, 9, 15, 25, tzinfo=IST)])
 
-        report = self.assessor.assess(as_of=now_ist, monitor=monitor, candle_builder=builder)
+        report = self.assessor.assess(
+            as_of=now_ist, monitor=monitor, candle_builder=builder, collector_summary=_DISABLED
+        )
 
         self.assertEqual(report.overall_state, HEALTH_HEALTHY)
         self.assertFalse(report.candle_health.is_1m_stale)
@@ -438,6 +451,7 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
             monitor=monitor,
             candle_builder=builder,
             reconciler=rec,
+            collector_summary=_PERSIST_OFF,
         )
 
         self.assertEqual(report.overall_state, HEALTH_RECONCILIATION_DEGRADED)
@@ -458,6 +472,7 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
             monitor=monitor,
             candle_builder=builder,
             reconciler=rec,
+            collector_summary=_PERSIST_OFF,
         )
 
         self.assertEqual(report.overall_state, HEALTH_RECONCILIATION_DEGRADED)
@@ -473,6 +488,7 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
             candle_builder=builder,
             dropped_ticks=3,
             quality_error_count=1,
+            collector_summary=_DISABLED,
         )
 
         self.assertEqual(report.overall_state, HEALTH_DATA_QUALITY_DEGRADED)
@@ -517,6 +533,7 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
             as_of=now_utc,
             monitor=monitor,
             candle_builder=builder,
+            collector_summary=_DISABLED,
         )
 
         self.assertEqual(report.assessed_at.tzinfo, IST)
@@ -532,6 +549,7 @@ class TestOperationalFeedHealthMonitoring(unittest.TestCase):
             as_of=now_ist,
             monitor=monitor,
             candle_builder=builder,
+            collector_summary=_DISABLED,
         )
         self.assertEqual(report.overall_state, HEALTH_HEALTHY)
 

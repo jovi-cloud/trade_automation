@@ -1,0 +1,20 @@
+{
+  "window_geometry": "1280x697+0+-7",
+  "last_section": "Trade Journal",
+  "refresh_interval_ms": 5000,
+  "theme": "Midnight Navy",
+  "density": "Compact",
+  "default_timeframe": "5m",
+  "show_crosshair": true,
+  "show_grid": true,
+  "default_landing_section": "Dashboard",
+  "restore_window_geometry": true,
+  "confirm_sensitive_actions": true,
+  "notify_critical": true,
+  "notify_warning": true,
+  "notify_info": false,
+  "notify_sound": false,
+  "timestamp_format": "YYYY-MM-DD HH:MM:SS IST",
+  "decimal_precision": 2,
+  "table_density": "Compact"
+}

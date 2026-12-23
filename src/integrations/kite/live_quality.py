@@ -23,6 +23,16 @@ ISSUE_STALE_FEED = "stale_feed"
 ISSUE_DISCONNECTED = "connection_interrupted"
 ISSUE_INCOMPLETE_SESSION = "incomplete_market_session"
 
+# Rejections that indicate genuinely bad or unusable market data. Exact duplicates are not in this
+# set: Kite routinely re-sends an identical packet, and dropping it loses nothing.
+GENUINE_REJECTION_ISSUES = (
+    ISSUE_INVALID_TICK,
+    ISSUE_MISSING_EXCHANGE_TS,
+    ISSUE_OUT_OF_ORDER,
+    ISSUE_LATE_TICK,
+    ISSUE_VOLUME_REGRESSION,
+)
+
 DEFAULT_STALE_AFTER = timedelta(seconds=15)
 
 
@@ -47,7 +57,16 @@ class LiveQualityIssue:
 
 @dataclass(frozen=True)
 class LiveFeedHealthSnapshot:
-    """Point-in-time summary of live feed health and quality counters."""
+    """Point-in-time summary of live feed health and quality counters.
+
+    Counter semantics:
+    - ``validated_ticks``: packets passing initial validation in ``process_raw_tick()``.
+    - ``accepted_ticks``: ticks incorporated into candle processing without late rejection
+      (mutually exclusive with ``rejected_ticks`` when ``from_validated=True``).
+    - ``rejected_ticks``: packets rejected by initial validation or late-bucket finalisation,
+      including exact duplicates.
+    - ``duplicate_ticks``: the subset of ``rejected_ticks`` that were exact duplicates.
+    """
 
     connected: bool
     accepted_ticks: int
@@ -57,6 +76,12 @@ class LiveFeedHealthSnapshot:
     issue_counts: dict[str, int]
     recent_issues: tuple
     last_error: str | None
+    validated_ticks: int = 0
+    duplicate_ticks: int = 0
+
+    @property
+    def genuine_rejected_ticks(self):
+        return max(0, self.rejected_ticks - self.duplicate_ticks)
 
     @property
     def is_healthy(self):
@@ -84,8 +109,10 @@ class LiveFeedHealthMonitor:
         self.max_recent_issues = int(max_recent_issues)
 
         self.connected = False
+        self.validated_ticks = 0
         self.accepted_ticks = 0
         self.rejected_ticks = 0
+        self.duplicate_ticks = 0
         self.disconnect_count = 0
         self.interrupted_during_session = False
         self.last_error = None
@@ -115,10 +142,19 @@ class LiveFeedHealthMonitor:
         """Mark feed disconnected due to an intentional local shutdown."""
         self.connected = False
 
-    def record_late_tick(self, symbol, timestamp=None, message="Late tick for already-finalised candle bucket"):
+    def record_late_tick(
+        self,
+        symbol,
+        timestamp=None,
+        message="Late tick for already-finalised candle bucket",
+        *,
+        from_validated: bool = False,
+    ):
         """Record a tick that arrived after its target candle bucket was finalised."""
         now_ist = datetime.now(IST) if timestamp is None else timestamp.astimezone(IST)
         norm_symbol = symbol.strip().upper() if isinstance(symbol, str) else None
+        if from_validated and self.accepted_ticks > 0:
+            self.accepted_ticks -= 1
         self.rejected_ticks += 1
         self._record_issue(ISSUE_LATE_TICK, norm_symbol, now_ist, message)
 
@@ -196,6 +232,7 @@ class LiveFeedHealthMonitor:
                 and tick.volume_traded == prior.volume_traded
             ):
                 self.rejected_ticks += 1
+                self.duplicate_ticks += 1
                 self._record_issue(
                     ISSUE_DUPLICATE_TICK,
                     tick.symbol,
@@ -220,6 +257,7 @@ class LiveFeedHealthMonitor:
 
         self._last_tick_by_symbol[tick.symbol] = tick
         self._last_received_by_symbol[tick.symbol] = tick.received_at
+        self.validated_ticks += 1
         self.accepted_ticks += 1
         return tick
 
@@ -280,4 +318,6 @@ class LiveFeedHealthMonitor:
             issue_counts=dict(self._issue_counts),
             recent_issues=tuple(self._recent_issues),
             last_error=self.last_error,
+            validated_ticks=self.validated_ticks,
+            duplicate_ticks=self.duplicate_ticks,
         )

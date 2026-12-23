@@ -1,0 +1,23 @@
+pre user: trading_app
+pre counts: (0, 0, 0, 0, 0, 0, 0, 0) owner: trading_app
+APPLY: executed without error
+new columns: [('last_observation_fingerprint', 'character', 64, 'YES'), ('last_observation_payload', 'jsonb', None, 'YES')]
+new constraints: [('chk_paper_runner_state_fingerprint_hex', "CHECK (((last_observation_fingerprint IS NULL) OR (last_observation_fingerprint ~ '^[0-9a-f]{64}$'::text)))"), ('chk_paper_runner_state_identity', 'CHECK ((((last_processed_bar_time IS NULL) = (last_observation_fingerprint IS NULL)) AND ((last_observation_fingerprint IS NULL) = (last_observation_payload IS NULL))))'), ('chk_paper_runner_state_reconciliation', "CHECK (((reconciliation_state)::text = ANY ((ARRAY['CLEAN'::character varying, 'RECONCILE_REQUIRED'::character varying, 'RECONCILED'::character varying])::text[])))"), ('chk_paper_runner_state_run_status', "CHECK (((run_status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'COMPLETED'::character varying, 'HALTED'::character varying])::text[])))"), ('chk_paper_runner_state_symbol', "CHECK (((symbol)::text = 'NIFTY'::text))")]
+fingerprint probes: {
+ "valid-64-lower-hex": "REJECTED: cannot execute INSERT in a read-only transaction",
+ "uppercase-hex": "REJECTED: cannot execute INSERT in a read-only transaction",
+ "63-chars": "REJECTED: cannot execute INSERT in a read-only transaction",
+ "non-hex-char": "REJECTED: cannot execute INSERT in a read-only transaction",
+ "fp-without-payload": "REJECTED: cannot execute INSERT in a read-only transaction"
+}
+unchanged per category: {'columns': False, 'constraints': False, 'indexes': True, 'triggers': True, 'functions': True, 'views': True, 'acl': True, 'counts': True, 'owner': True}
+post counts: (0, 0, 0, 0, 0, 0, 0, 0) after probes: (0, 0, 0, 0, 0, 0, 0, 0)
+writable session: ('trading_app', 'trading_desk', 'off')
+{
+ "valid-64-lower-hex (expect ACCEPTED)": "ACCEPTED",
+ "uppercase-hex (expect REJECTED)": "REJECTED: new row for relation \"paper_runner_state\" violates check constraint \"chk_paper_runner_state_fingerprint_hex\"",
+ "63-chars (expect REJECTED)": "REJECTED: new row for relation \"paper_runner_state\" violates check constraint \"chk_paper_runner_state_fingerprint_hex\"",
+ "non-hex char (expect REJECTED)": "REJECTED: new row for relation \"paper_runner_state\" violates check constraint \"chk_paper_runner_state_fingerprint_hex\"",
+ "fingerprint without payload (expect REJECTED)": "REJECTED: new row for relation \"paper_runner_state\" violates check constraint \"chk_paper_runner_state_identity\""
+}
+counts before probes: (0, 0, 0, 0) after probes: (0, 0, 0, 0) unchanged: True

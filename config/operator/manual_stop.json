@@ -1,0 +1,7 @@
+{
+  "_documentation": "TEMPLATE ONLY — set contract_symbol to the exact option you intend to admit and an owner stop premium. Timestamps must be timezone-aware.",
+  "stop_premium": "45.00",
+  "source": "OWNER",
+  "set_at": "2030-01-04T10:15:00+05:30",
+  "contract_symbol": "REPLACE_WITH_NIFTY_OPTION_TRADINGSYMBOL"
+}

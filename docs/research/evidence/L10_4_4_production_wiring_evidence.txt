@@ -1,0 +1,49 @@
+PRODUCTION WIRING EVIDENCE (L10.4.4)
+
+--- callers of build_paper_feed_gate / CollectorStatusProvider / database_probe / kite_auth_probe (src, scripts, tests):
+src/monitoring/paper_health_providers.py:67:class CollectorStatusProvider:
+src/monitoring/paper_health_providers.py:98:def kite_auth_probe(auth_service: Any) -> Callable[[], bool]:
+src/monitoring/paper_health_providers.py:111:def database_probe(connection: Any) -> Callable[[], bool]:
+src/monitoring/paper_health_providers.py:125:def build_paper_feed_gate(
+src/monitoring/paper_health_providers.py:140:        db_probe=database_probe(connection),
+src/monitoring/paper_health_providers.py:141:        auth_probe=kite_auth_probe(auth_service),
+src/monitoring/paper_health_providers.py:143:    provider = CollectorStatusProvider(
+scripts/paper_l1044/dry_run.py:4:- the production feed gate builder (src.monitoring.paper_health_providers.build_paper_feed_gate);
+scripts/paper_l1044/dry_run.py:41:from src.monitoring.paper_health_providers import build_paper_feed_gate  # noqa: E402
+scripts/paper_l1044/dry_run.py:125:    gate = build_paper_feed_gate(
+tests/test_paper_feed_gate_integration.py:311:    def test_database_probe_failure_blocks_and_records_incident(self):
+tests/test_paper_health_lifecycle_integration.py:29:from src.monitoring.paper_health_providers import build_paper_feed_gate
+tests/test_paper_health_lifecycle_integration.py:134:        gate = build_paper_feed_gate(
+tests/test_paper_health_lifecycle_integration.py:232:    def test_database_probe_failure_is_recorded_and_fails_closed(self):
+tests/test_paper_health_lifecycle_integration.py:262:        probe_down = build_paper_feed_gate(
+tests/test_paper_health_providers.py:20:    CollectorStatusProvider,
+tests/test_paper_health_providers.py:21:    build_paper_feed_gate,
+tests/test_paper_health_providers.py:22:    database_probe,
+tests/test_paper_health_providers.py:23:    kite_auth_probe,
+tests/test_paper_health_providers.py:99:        self.gate = build_paper_feed_gate(
+tests/test_paper_health_providers.py:157:        return CollectorStatusProvider(self.path, stale_seconds=15)
+tests/test_paper_health_providers.py:194:        self.assertTrue(kite_auth_probe(auth)())
+tests/test_paper_health_providers.py:198:        probe = kite_auth_probe(_FakeAuth(ok=False))
+tests/test_paper_health_providers.py:203:    def test_database_probe_true_on_select_one(self):
+tests/test_paper_health_providers.py:204:        self.assertTrue(database_probe(_FakeConnection(result=(1,)))())
+tests/test_paper_health_providers.py:206:    def test_database_probe_false_on_unexpected_result(self):
+tests/test_paper_health_providers.py:207:        self.assertFalse(database_probe(_FakeConnection(result=(0,)))())
+tests/test_paper_health_providers.py:209:    def test_database_probe_false_on_query_failure(self):
+tests/test_paper_health_providers.py:210:        self.assertFalse(database_probe(_FakeConnection(fail=True))())
+tests/test_paper_health_providers.py:279:    def test_database_probe_failure_blocks_processing(self):
+
+--- any production entry point constructing the paper runner with a gate (src/ and scripts/ outside tests):
+scripts/paper_l1044/dry_run.py
+
+--- paper runner CLI entry points (should be none):
+daily_report_cli.py
+(end)
+
+--- supervisor probes (existing, unchanged, unwired to paper runner):
+24:def _db_probe() -> bool:
+54:    def _auth_probe() -> bool:
+71:        db_probe=_db_probe,
+72:        auth_probe=_auth_probe,
+
+--- collector status log present on this machine:
+ls: cannot access 'logs/nifty_collector_status.jsonl': No such file or directory

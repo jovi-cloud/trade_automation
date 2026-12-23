@@ -1,0 +1,7 @@
+{
+  "_documentation": "TEMPLATE ONLY — set contract_symbol to the exact NFO option you intend to admit and an owner stop premium below expected entry. Timestamps must be timezone-aware and not in the future. Never leave REPLACE_WITH_NIFTY_OPTION_TRADINGSYMBOL. Remove this TEMPLATE ONLY documentation after filling.",
+  "stop_premium": "45.00",
+  "source": "OWNER",
+  "set_at": "2030-01-04T10:15:00+05:30",
+  "contract_symbol": "REPLACE_WITH_NIFTY_OPTION_TRADINGSYMBOL"
+}

@@ -1,0 +1,12 @@
+MUTATION exit: 1
+test_stale_feed_blocks_entry_and_recovers_to_simulator_result (tests.test_paper_feed_gate_integration.FeedGateIntegrationTests.test_stale_feed_blocks_entry_and_recovers_to_simulator_result) ... FAIL
+test_disconnected_feed_blocks_processing (tests.test_paper_feed_gate_integration.FeedGateIntegrationTests.test_disconnected_feed_blocks_processing) ... ERROR
+test_open_position_survives_outage_and_exits_only_from_observed_bars (tests.test_paper_feed_gate_integration.FeedGateIntegrationTests.test_open_position_survives_outage_and_exits_only_from_observed_bars) ... FAIL
+ERROR: test_disconnected_feed_blocks_processing (tests.test_paper_feed_gate_integration.FeedGateIntegrationTests.test_disconnected_feed_blocks_processing)
+FAIL: test_stale_feed_blocks_entry_and_recovers_to_simulator_result (tests.test_paper_feed_gate_integration.FeedGateIntegrationTests.test_stale_feed_blocks_entry_and_recovers_to_simulator_result)
+AssertionError: StepOutcome(state=SessionState(session_date=datetime.date(2010, 4, 30), last_bar_time=datetime.datetime(2010, 4, 30, 9, 20, tzinfo=zoneinfo.ZoneInfo(key='Asia/Kolkata')), pending=(), open_position=OpenPosition(signal_id='sig
+FAIL: test_open_position_survives_outage_and_exits_only_from_observed_bars (tests.test_paper_feed_gate_integration.FeedGateIntegrationTests.test_open_position_survives_outage_and_exits_only_from_observed_bars)
+AssertionError: 'OPEN' != 'RECONCILE_REQUIRED'
+Ran 3 tests in 1.135s
+FAILED (failures=2, errors=1)
+runner.py restored byte-identical: True

@@ -10,7 +10,7 @@ missing candles, and never silently discards pending recovery windows.
 """
 
 from collections import deque
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, time as dt_time, timedelta
 import threading
 import time
@@ -51,6 +51,8 @@ DEFAULT_COMPLETION_GRACE_SECONDS = 2.0
 DEFAULT_SWEEP_INTERVAL_SECONDS = 300.0
 DEFAULT_SWEEP_LOOKBACK_MINUTES = 60
 DEFAULT_MAX_SWEEP_HISTORY = 50
+DEFAULT_MAX_REARMS_PER_HOUR = 3
+REARM_WINDOW = timedelta(hours=1)
 _POST_CLOSE_SWEEP_CUTOFF = dt_time(15, 35)
 _FIRST_SWEEP_TIME = dt_time(9, 16)
 
@@ -71,6 +73,21 @@ class ReconciliationWindow:
     attempts: int = 0
 
 
+@dataclass
+class _LedgerEntry:
+    """One unresolved gap: stable range identity plus the bar opens still unverified."""
+
+    timeframe: str
+    start: datetime
+    end: datetime
+    reason: str
+    missing: set
+    exhausted: bool = False
+    session_parked: bool = False
+    rearm_times: list = field(default_factory=list)
+    last_error: str | None = None
+
+
 @dataclass(frozen=True)
 class SweepRecord:
     """One bounded periodic sweep execution or skip record (telemetry only)."""
@@ -87,7 +104,19 @@ class SweepRecord:
 
 @dataclass(frozen=True)
 class ReconciliationStatus:
-    """Point-in-time historical reconciliation metrics (no secrets)."""
+    """Point-in-time historical reconciliation metrics (no secrets).
+
+    Metric semantics (documentation only; values are unchanged):
+    - bars_reconciled_1m / bars_reconciled_5m: unique required timestamps newly
+      confirmed during the current process, not individual upsert attempts.
+      Retries cannot inflate them. Counters reset when the process restarts.
+    - bars_inserted_* / bars_upgraded_* / bars_skipped_* / bars_failed_*: individual
+      persistence (upsert) outcomes, including repeated upserts made during retries.
+    - historical_api_calls_total: provider request attempts (successes and failures).
+    - failed_windows: parked unresolved ledger entries, including entries that are
+      retry-exhausted or parked by session expiry. It is not a count of provider
+      failures only.
+    """
 
     reconcile_healthy: bool
     session_expired: bool
@@ -95,11 +124,13 @@ class ReconciliationStatus:
     pending_windows: int
     retry_pending_windows: int
     in_flight_windows: int
+    # Parked unresolved ledger entries: retry-exhausted or session-parked, not provider failures only.
     failed_windows: int
     overflow_events: int
     reconcile_runs: int
     gaps_detected_1m: int
     gaps_detected_5m: int
+    # Unique required timestamps newly confirmed in this process (retry-safe).
     bars_reconciled_1m: int
     bars_reconciled_5m: int
     reconcile_errors: int
@@ -108,10 +139,12 @@ class ReconciliationStatus:
     reconcile_shutdown_clean: bool
     sweep_runs: int = 0
     last_sweep_at: str | None = None
+    # Provider request attempts (successes and failures).
     historical_api_calls_total: int = 0
     historical_api_calls_succeeded: int = 0
     historical_api_calls_failed: int = 0
     caught_up: bool = False
+    # Per-upsert persistence outcomes (inserted/upgraded/skipped/failed), including retry upserts.
     bars_inserted_1m: int = 0
     bars_inserted_5m: int = 0
     bars_upgraded_1m: int = 0
@@ -125,8 +158,14 @@ class ReconciliationStatus:
     has_checked_db: bool = False
     startup_scan_pending: bool = False
     calendar_configured: bool = False
+    # True when a requested range includes unverified calendar dates, or no calendar is loaded.
+    calendar_coverage_unknown: bool = False
     calendar_source: str | None = None
     calendar_verified_ranges: int = 0
+    unresolved_gap_windows: int = 0
+    unresolved_missing_bars: int = 0
+    exhausted_gap_windows: int = 0
+    gap_rearms_total: int = 0
 
 
 def group_missing_timestamps(
@@ -200,6 +239,7 @@ class NiftyHistoricalReconciler:
         sweep_interval_seconds=DEFAULT_SWEEP_INTERVAL_SECONDS,
         sweep_lookback_minutes=DEFAULT_SWEEP_LOOKBACK_MINUTES,
         max_sweep_history=DEFAULT_MAX_SWEEP_HISTORY,
+        max_rearms_per_hour=DEFAULT_MAX_REARMS_PER_HOUR,
         holidays=(),
         calendar=None,
         replace_websocket=True,
@@ -224,6 +264,8 @@ class NiftyHistoricalReconciler:
             raise ValueError("sweep_lookback_minutes must be a positive int")
         if isinstance(max_sweep_history, bool) or max_sweep_history < 1:
             raise ValueError("max_sweep_history must be a positive int")
+        if isinstance(max_rearms_per_hour, bool) or max_rearms_per_hour < 0:
+            raise ValueError("max_rearms_per_hour must be a non-negative int")
 
         self._provider = provider
         self._connect = connect
@@ -246,6 +288,7 @@ class NiftyHistoricalReconciler:
         )
         self.sweep_lookback_minutes = int(sweep_lookback_minutes)
         self.max_sweep_history = int(max_sweep_history)
+        self.max_rearms_per_hour = int(max_rearms_per_hour)
         self.holidays = frozenset(holidays)
         self.replace_websocket = bool(replace_websocket)
         self._clock = clock if clock is not None else (lambda: datetime.now(IST))
@@ -259,7 +302,10 @@ class NiftyHistoricalReconciler:
         self._pending_windows = deque()
         self._retry_windows = []
         self._in_flight_window = None
-        self._failed_windows = []
+        self._ledger = {}
+        # Requested dates the verified calendar does not cover. Any entry makes status UNKNOWN.
+        self._calendar_gap_dates: set = set()
+        self._calendar_unavailable_requested = False
         self._sweep_history = deque(maxlen=self.max_sweep_history)
 
         self._connection = None
@@ -271,9 +317,9 @@ class NiftyHistoricalReconciler:
         self._last_sweep_monotonic = self._monotonic()
         self._final_post_close_sweep_date = None
         self._has_checked_db = False
-        self._unreconciled_gaps_remain = False
+        self._error_latched = False
+        self.gap_rearms_total = 0
 
-        self.reconcile_healthy = True
         self.session_expired = False
         self.capacity_exhausted = False
         self.overflow_events = 0
@@ -308,12 +354,11 @@ class NiftyHistoricalReconciler:
             self._on_status(message)
 
     def _open_connection(self):
-        connect = self._connect
-        if connect is None:
-            from src.database.connection import get_connection
+        if self._connect is None:
+            from src.monitoring.nifty_ops_connection import NO_OPS_CONNECTOR_MESSAGE
 
-            connect = get_connection
-        return connect()
+            raise RuntimeError(NO_OPS_CONNECTOR_MESSAGE)
+        return self._connect()
 
     def _close_connection(self):
         conn = self._connection
@@ -357,14 +402,192 @@ class NiftyHistoricalReconciler:
             for w in active
         )
 
+    # --- Unresolved-gap ledger: authority for health and caught_up. ---
+    # Queues are request scheduling only; an empty queue never implies completion.
+
+    def _expected_slots_in(self, start_ist, end_ist, timeframe):
+        """Expected bar opens p with start <= p and p + step <= end (calendar/holiday aware)."""
+        step = _STEP_FOR_TIMEFRAME[timeframe]
+        if end_ist <= start_ist:
+            return ()
+        slots = self._expected_bar_times_for_range(
+            start_ist,
+            end_ist,
+            timeframe=timeframe,
+            holidays=self.holidays,
+        )
+        return tuple(p for p in slots if p >= start_ist and (p + step) <= end_ist)
+
+    def _ledger_timestamps_locked(self, timeframe):
+        found = set()
+        for entry in self._ledger.values():
+            if entry.timeframe == timeframe:
+                found.update(entry.missing)
+        return found
+
+    def _register_missing_locked(self, timeframe, timestamps, reason):
+        """Record unresolved bar opens. An open already in the ledger is never duplicated."""
+        known = self._ledger_timestamps_locked(timeframe)
+        new = sorted({ts for ts in timestamps if ts not in known})
+        for group in group_missing_timestamps(
+            new, timeframe, max_window_hours=self.max_window_hours, reason=reason
+        ):
+            members = {ts for ts in new if group.start <= ts < group.end}
+            key = (timeframe, group.start, group.end)
+            entry = self._ledger.get(key)
+            if entry is None:
+                self._ledger[key] = _LedgerEntry(
+                    timeframe=timeframe,
+                    start=group.start,
+                    end=group.end,
+                    reason=reason,
+                    missing=members,
+                )
+            else:
+                entry.missing.update(members)
+        return len(new)
+
+    def _apply_coverage_locked(self, timeframe, covered):
+        """Remove only the bar opens verified present; other ledger entries are untouched.
+
+        Returns the number of unique required opens newly confirmed by this verification.
+        Each open leaves the ledger once, so repeated retries cannot count it again.
+        """
+        if not covered:
+            return 0
+        newly_confirmed = 0
+        for key in list(self._ledger):
+            entry = self._ledger[key]
+            if entry.timeframe == timeframe and entry.missing & covered:
+                newly_confirmed += len(entry.missing & covered)
+                entry.missing -= covered
+                if not entry.missing:
+                    del self._ledger[key]
+        return newly_confirmed
+
+    def _apply_db_resolution_locked(self, timeframe, start_ist, evaluated_end, still_missing):
+        """Drop opens that the PostgreSQL scan evaluated and found complete."""
+        step = _STEP_FOR_TIMEFRAME[timeframe]
+        for key in list(self._ledger):
+            entry = self._ledger[key]
+            if entry.timeframe != timeframe:
+                continue
+            resolved = {
+                ts
+                for ts in entry.missing
+                if start_ist <= ts
+                and (ts + step) <= evaluated_end
+                and ts not in still_missing
+            }
+            if resolved:
+                entry.missing -= resolved
+                if not entry.missing:
+                    del self._ledger[key]
+
+    def _route_unfinished_locked(self, window, err_text):
+        """Retry the window within max_retries, else exhaust its unresolved entries.
+
+        Retry limits control request frequency only; the ledger keeps every open.
+        Returns (newly exhausted entry count, whether the window was re-queued).
+        """
+        attempts = window.attempts + 1
+        if attempts <= self.max_retries:
+            self._retry_windows.append(replace(window, attempts=attempts))
+            return 0, True
+        exhausted = 0
+        for entry in self._ledger.values():
+            if (
+                entry.timeframe == window.timeframe
+                and not entry.exhausted
+                and any(window.start <= ts < window.end for ts in entry.missing)
+            ):
+                entry.exhausted = True
+                entry.last_error = err_text
+                exhausted += 1
+        return exhausted, False
+
+    def _notify_queued_locked(self, queued):
+        if queued:
+            self._condition.notify_all()
+        return tuple(queued)
+
+    def _feed_work_from_ledger_locked(self):
+        """Queue bounded work for unresolved, non-exhausted ledger opens while capacity allows."""
+        if self.session_expired:
+            return ()
+        queued = []
+        for timeframe in self.timeframes:
+            step = _STEP_FOR_TIMEFRAME[timeframe]
+            reason_by_ts = {}
+            for entry in self._ledger.values():
+                if entry.timeframe != timeframe or entry.exhausted:
+                    continue
+                for ts in entry.missing:
+                    if not self._is_covered_by_existing_locked(timeframe, ts, ts + step):
+                        reason_by_ts[ts] = entry.reason
+            if not reason_by_ts:
+                continue
+            for group in group_missing_timestamps(
+                sorted(reason_by_ts),
+                timeframe,
+                max_window_hours=self.max_window_hours,
+                reason="ledger",
+            ):
+                if self._buffered_count_locked() >= self.max_pending_windows:
+                    if not self.capacity_exhausted:
+                        self.overflow_events += 1
+                    self.capacity_exhausted = True
+                    return self._notify_queued_locked(queued)
+                self._pending_windows.append(replace(group, reason=reason_by_ts[group.start]))
+                queued.append(group)
+        return self._notify_queued_locked(queued)
+
+    def _note_calendar_coverage(self, start_ist, end_ist):
+        """Record requested dates the calendar does not verify, or every date when no calendar is loaded.
+
+        Unverified coverage is never treated as a holiday. It makes the reconciler report UNKNOWN: reconcile_healthy
+        and caught_up stay False for the rest of the process lifetime. Single set operations need no extra lock.
+        """
+        if end_ist <= start_ist:
+            return
+        if self._calendar is None:
+            self._calendar_unavailable_requested = True
+            return
+        day = start_ist.date()
+        last = end_ist.date()
+        while day <= last:
+            try:
+                verified = bool(self._calendar.get_session(day).is_verified)
+            except Exception:  # noqa: BLE001 - a calendar that cannot answer is unavailable coverage
+                verified = False
+            if not verified:
+                self._calendar_gap_dates.add(day)
+            day += timedelta(days=1)
+
+    def _calendar_coverage_unknown_locked(self):
+        return bool(self._calendar_gap_dates) or self._calendar_unavailable_requested
+
+    def _healthy_locked(self):
+        return (
+            (not self._error_latched)
+            and (not self.session_expired)
+            and (not self._ledger)
+            and (not self.capacity_exhausted)
+            and (not self._calendar_coverage_unknown_locked())
+        )
+
     def submit_window(self, timeframe, start, end, *, reason="manual"):
-        """Queue a bounded NIFTY reconciliation window without silent eviction."""
+        """Register a required range in the ledger, then queue it if capacity allows.
+
+        A capacity refusal leaves the range recorded in the ledger; the feed queues it later.
+        """
         if timeframe not in _STEP_FOR_TIMEFRAME:
             raise MarketDataError(f"Unsupported reconciliation timeframe: {timeframe}")
         start_ist = require_aware(start, "start")
         end_ist = require_aware(end, "end")
         if end_ist <= start_ist:
             raise MarketDataError("end must be later than start")
+        self._note_calendar_coverage(start_ist, end_ist)
 
         window = ReconciliationWindow(
             timeframe=timeframe,
@@ -373,24 +596,27 @@ class NiftyHistoricalReconciler:
             reason=reason,
         )
         key = self._window_key(window)
+        closed_end = min(end_ist, require_aware(self._clock(), "now") - self.completion_grace)
+        expected = self._expected_slots_in(start_ist, closed_end, timeframe)
 
         with self._lock:
+            self._register_missing_locked(timeframe, expected, reason)
             if key in self._known_window_keys_locked():
                 return True
             if self._is_covered_by_existing_locked(timeframe, start_ist, end_ist):
                 return True
             if self._buffered_count_locked() >= self.max_pending_windows:
                 self.capacity_exhausted = True
-                self.reconcile_healthy = False
                 self.overflow_events += 1
-                self._emit(
-                    f"WARNING: Reconciliation pending window capacity exhausted "
-                    f"(max_pending_windows={self.max_pending_windows})."
-                )
-                return False
-            self._pending_windows.append(window)
-            self._condition.notify_all()
-            return True
+            else:
+                self._pending_windows.append(window)
+                self._condition.notify_all()
+                return True
+        self._emit(
+            f"WARNING: Reconciliation pending window capacity exhausted "
+            f"(max_pending_windows={self.max_pending_windows}); range kept in unresolved-gap ledger."
+        )
+        return False
 
     def detect_missing_intervals(
         self,
@@ -441,6 +667,7 @@ class NiftyHistoricalReconciler:
         return tuple(missing)
 
     def _expected_bar_times_for_range(self, start_ist, safe_end, *, timeframe, holidays):
+        self._note_calendar_coverage(start_ist, safe_end)
         if self._calendar is None:
             return iter_expected_bar_times(
                 start_ist,
@@ -470,7 +697,7 @@ class NiftyHistoricalReconciler:
         holidays=None,
         reason="scan",
     ):
-        """Inspect PostgreSQL for missing 1m/5m NIFTY candles and enqueue windows."""
+        """Inspect PostgreSQL for missing 1m/5m NIFTY candles and register them in the ledger."""
         now_ist = require_aware(self._clock() if now is None else now, "now")
         end_ist = now_ist if end is None else require_aware(end, "end")
         if start is None:
@@ -482,8 +709,7 @@ class NiftyHistoricalReconciler:
         if end_ist <= start_ist:
             return ()
 
-        queued_windows = []
-        total_missing = 0
+        evaluated_end = min(end_ist, now_ist - self.completion_grace)
         for tf in self.timeframes:
             missing = self.detect_missing_intervals(
                 tf,
@@ -492,38 +718,18 @@ class NiftyHistoricalReconciler:
                 now=now_ist,
                 holidays=holidays,
             )
-            total_missing += len(missing)
             with self._lock:
+                self._apply_db_resolution_locked(tf, start_ist, evaluated_end, set(missing))
+                self._register_missing_locked(tf, missing, reason)
                 if tf == TIMEFRAME_1M:
                     self.gaps_detected_1m += len(missing)
                 elif tf == TIMEFRAME_5M:
                     self.gaps_detected_5m += len(missing)
-            windows = group_missing_timestamps(
-                missing,
-                tf,
-                max_window_hours=self.max_window_hours,
-                reason=reason,
-            )
-            for window in windows:
-                if self.submit_window(
-                    window.timeframe,
-                    window.start,
-                    window.end,
-                    reason=window.reason,
-                ):
-                    queued_windows.append(window)
         with self._lock:
             self._has_checked_db = True
-            if total_missing > 0:
-                self._unreconciled_gaps_remain = True
-            elif (
-                not self._pending_windows
-                and not self._retry_windows
-                and self._in_flight_window is None
-                and not self._failed_windows
-            ):
-                self._unreconciled_gaps_remain = False
-        return tuple(queued_windows)
+            self._error_latched = False
+            queued = self._feed_work_from_ledger_locked()
+        return queued
 
     def _next_window_locked(self):
         if self._retry_windows:
@@ -605,6 +811,13 @@ class NiftyHistoricalReconciler:
         return total_saved, outcomes
 
     def _reconcile_window(self, window, *, now_ist):
+        """Fetch, validate and persist one window; return exact timestamp coverage.
+
+        Returns (saved, outcomes, covered, missing). covered and missing partition the
+        expected bar opens of the window. Out-of-window bars are persisted as before but
+        never count toward coverage.
+        """
+        self._note_calendar_coverage(window.start, window.end)
         safe_ref = now_ist - self.completion_grace
         step = _STEP_FOR_TIMEFRAME[window.timeframe]
         raw_bars = self._provider.get_historical_bars(
@@ -618,21 +831,6 @@ class NiftyHistoricalReconciler:
             bar
             for bar in confirmed_bars(raw_bars)
             if (bar.timestamp + step) <= safe_ref
-        )
-        expected_end = min(window.end, safe_ref)
-        expected_count = (
-            len(
-                list(
-                    iter_expected_bar_times(
-                        window.start,
-                        expected_end,
-                        holidays=self.holidays,
-                        timeframe=window.timeframe,
-                    )
-                )
-            )
-            if expected_end > window.start
-            else 0
         )
         if confirmed:
             validation = validate_bars(confirmed, timeframe=window.timeframe)
@@ -650,8 +848,19 @@ class NiftyHistoricalReconciler:
         else:
             saved = 0
             outcomes = {"inserted": 0, "upgraded": 0, "skipped": 0}
-        fully_covered = len(confirmed) >= expected_count
-        return saved, outcomes, fully_covered
+
+        # Only closed opens are required now; the unclosed tail is picked up by a later scan.
+        expected = self._expected_slots_in(
+            window.start, min(window.end, safe_ref), window.timeframe
+        )
+        in_window = {
+            bar.timestamp
+            for bar in confirmed
+            if window.start <= bar.timestamp and (bar.timestamp + step) <= window.end
+        }
+        covered = frozenset(ts for ts in expected if ts in in_window)
+        missing = tuple(ts for ts in expected if ts not in in_window)
+        return saved, outcomes, covered, missing
 
     def process_next_window(self, *, now=None):
         """Process one pending or retry window; returns (processed, backoff_seconds)."""
@@ -667,7 +876,7 @@ class NiftyHistoricalReconciler:
             with self._provider_lock:
                 calls_before = int(getattr(self._provider, "total_historical_calls", 0))
                 try:
-                    saved, outcomes, fully_covered = self._reconcile_window(
+                    saved, outcomes, covered, missing = self._reconcile_window(
                         window, now_ist=now_ist
                     )
                 finally:
@@ -679,41 +888,50 @@ class NiftyHistoricalReconciler:
                                 self.api_calls_by_reason.get(window.reason, 0)
                                 + calls_delta
                             )
+            exhausted, requeued = 0, False
             with self._lock:
                 self._in_flight_window = None
                 self._has_checked_db = True
                 self.reconcile_runs += 1
                 self.last_reconcile_at = now_ist.isoformat()
+                # bars_reconciled_* = unique required opens newly confirmed (retry-safe).
+                # bars_inserted/upgraded/skipped_* = per-upsert outcomes, including retry upserts.
+                newly_confirmed = self._apply_coverage_locked(window.timeframe, covered)
                 if window.timeframe == TIMEFRAME_1M:
-                    self.bars_reconciled_1m += saved
+                    self.bars_reconciled_1m += newly_confirmed
                     self.bars_inserted_1m += outcomes["inserted"]
                     self.bars_upgraded_1m += outcomes["upgraded"]
                     self.bars_skipped_1m += outcomes["skipped"]
                 elif window.timeframe == TIMEFRAME_5M:
-                    self.bars_reconciled_5m += saved
+                    self.bars_reconciled_5m += newly_confirmed
                     self.bars_inserted_5m += outcomes["inserted"]
                     self.bars_upgraded_5m += outcomes["upgraded"]
                     self.bars_skipped_5m += outcomes["skipped"]
-                if not fully_covered:
-                    self._unreconciled_gaps_remain = True
-                elif (
-                    not self._pending_windows
-                    and not self._retry_windows
-                    and not self._failed_windows
-                ):
-                    self._unreconciled_gaps_remain = False
+                if missing:
+                    self._register_missing_locked(window.timeframe, missing, window.reason)
+                    exhausted, requeued = self._route_unfinished_locked(window, None)
+                self._error_latched = False
+                self._feed_work_from_ledger_locked()
                 if self._buffered_count_locked() < self.max_pending_windows:
                     self.capacity_exhausted = False
-                if not self._retry_windows and not self._failed_windows and not self.session_expired:
-                    self.reconcile_healthy = True
-            return True, 0.0
+            if exhausted:
+                self._emit(
+                    f"WARNING: Reconciliation exhausted retries for {exhausted} unresolved gap(s); "
+                    "kept in ledger, eligible for re-arm on the next sweep."
+                )
+            retry_backoff = self._compute_backoff_seconds(window.attempts + 1) if requeued else 0.0
+            return True, retry_backoff
         except KiteSessionExpiredError as error:
             err_text = safe_error_text(error, secrets=self._secrets)
             with self._lock:
                 self._in_flight_window = None
-                self._failed_windows.append(replace(window, attempts=window.attempts + 1))
                 self.session_expired = True
-                self.reconcile_healthy = False
+                self._error_latched = True
+                for entry in self._ledger.values():
+                    if entry.timeframe == window.timeframe and any(
+                        window.start <= ts < window.end for ts in entry.missing
+                    ):
+                        entry.session_parked = True
                 self.reconcile_errors += 1
                 self.last_reconcile_error = err_text
             self._emit(f"ERROR: Kite session expired during reconciliation ({err_text})")
@@ -722,16 +940,22 @@ class NiftyHistoricalReconciler:
             err_text = safe_error_text(error, secrets=self._secrets)
             attempts = window.attempts + 1
             backoff = self._compute_backoff_seconds(attempts)
+            exhausted = 0
             with self._lock:
                 self._in_flight_window = None
-                self.reconcile_healthy = False
+                self._error_latched = True
                 self.reconcile_errors += 1
                 self.last_reconcile_error = err_text
-                updated = replace(window, attempts=attempts)
-                if attempts <= self.max_retries:
-                    self._retry_windows.append(updated)
-                else:
-                    self._failed_windows.append(updated)
+                unresolved = self._expected_slots_in(
+                    window.start, min(window.end, now_ist - self.completion_grace), window.timeframe
+                )
+                self._register_missing_locked(window.timeframe, unresolved, window.reason)
+                exhausted, _requeued = self._route_unfinished_locked(window, err_text)
+            if exhausted:
+                self._emit(
+                    f"WARNING: Reconciliation exhausted retries for {exhausted} unresolved gap(s); "
+                    "kept in ledger, eligible for re-arm on the next sweep."
+                )
             self._emit(f"WARNING: Historical reconciliation failed ({err_text})")
             return False, backoff
 
@@ -755,6 +979,7 @@ class NiftyHistoricalReconciler:
         )
         while True:
             with self._lock:
+                self._feed_work_from_ledger_locked()
                 has_pending = bool(self._pending_windows or self._retry_windows)
                 expired = self.session_expired
             if not has_pending or expired:
@@ -820,6 +1045,22 @@ class NiftyHistoricalReconciler:
         remaining = max(0.01, self.sweep_interval_seconds - elapsed)
         return min(0.5, remaining)
 
+    def _rearm_exhausted_locked(self, now_ist):
+        """Re-arm exhausted entries, at most max_rearms_per_hour per entry in a rolling hour."""
+        cutoff = now_ist - REARM_WINDOW
+        rearmed = 0
+        for entry in self._ledger.values():
+            if not entry.exhausted:
+                continue
+            entry.rearm_times = [t for t in entry.rearm_times if t > cutoff]
+            if len(entry.rearm_times) >= self.max_rearms_per_hour:
+                continue
+            entry.rearm_times.append(now_ist)
+            entry.exhausted = False
+            rearmed += 1
+        self.gap_rearms_total += rearmed
+        return rearmed
+
     def _maybe_run_periodic_sweep(self):
         if self.sweep_interval_seconds is None:
             return False
@@ -876,6 +1117,8 @@ class NiftyHistoricalReconciler:
         )
         started_iso = now_ist.isoformat()
         try:
+            with self._lock:
+                self._rearm_exhausted_locked(now_ist)
             queued = self.scan_gaps(
                 start=sweep_start,
                 end=now_ist,
@@ -884,8 +1127,8 @@ class NiftyHistoricalReconciler:
             )
             completed_ist = require_aware(self._clock(), "now")
             completed_iso = completed_ist.isoformat()
-            outcome = "caught_up" if len(queued) == 0 else "completed"
             with self._lock:
+                outcome = "caught_up" if (not queued and not self._ledger) else "completed"
                 self.sweep_runs += 1
                 self.last_sweep_at = completed_iso
                 self._last_sweep_monotonic = now_mono
@@ -904,11 +1147,10 @@ class NiftyHistoricalReconciler:
             err_text = safe_error_text(error, secrets=self._secrets)
             completed_iso = require_aware(self._clock(), "now").isoformat()
             with self._lock:
-                self.reconcile_healthy = False
+                self._error_latched = True
                 self.reconcile_errors += 1
                 self.last_reconcile_error = err_text
                 self._last_sweep_monotonic = now_mono
-                self._unreconciled_gaps_remain = True
                 self._record_sweep_locked(
                     started_at=started_iso,
                     completed_at=completed_iso,
@@ -928,6 +1170,7 @@ class NiftyHistoricalReconciler:
             run_startup = False
             run_sweep = False
             with self._lock:
+                self._feed_work_from_ledger_locked()
                 while (
                     self.session_expired
                     or (
@@ -968,7 +1211,7 @@ class NiftyHistoricalReconciler:
                 except Exception as error:
                     err_text = safe_error_text(error, secrets=self._secrets)
                     with self._lock:
-                        self.reconcile_healthy = False
+                        self._error_latched = True
                         self.reconcile_errors += 1
                         self.last_reconcile_error = err_text
                     self._emit(f"WARNING: Startup gap scan failed ({err_text})")
@@ -984,29 +1227,19 @@ class NiftyHistoricalReconciler:
             with self._lock:
                 if self._stop_requested:
                     break
-                if not ok and backoff > 0:
+                if backoff > 0:
                     self._condition.wait(timeout=backoff)
         self._close_connection()
 
     def notify_session_renewed(self, *, trigger_scan=True):
-        """Clear session_expired state after Kite re-authentication and wake worker."""
+        """Clear session_expired after Kite re-authentication; parked ledger work is re-fed."""
         with self._lock:
-            was_expired = self.session_expired
-            has_failed = bool(self._failed_windows)
-            if not was_expired and not has_failed:
+            if not self.session_expired:
                 return False
             self.session_expired = False
-            known = self._known_window_keys_locked()
-            while self._failed_windows:
-                failed = self._failed_windows.pop(0)
-                reset_win = replace(failed, attempts=0)
-                key = self._window_key(reset_win)
-                if key not in known and not self._is_covered_by_existing_locked(
-                    reset_win.timeframe, reset_win.start, reset_win.end
-                ):
-                    self._pending_windows.append(reset_win)
-                    known.add(key)
-            self.reconcile_healthy = True
+            for entry in self._ledger.values():
+                entry.session_parked = False
+            self._feed_work_from_ledger_locked()
             if trigger_scan:
                 self._startup_scan_requested = True
             self._condition.notify_all()
@@ -1039,7 +1272,7 @@ class NiftyHistoricalReconciler:
             self._close_connection()
 
         with self._lock:
-            remaining = self._buffered_count_locked()
+            remaining = self._buffered_count_locked() + len(self._ledger)
             self.reconcile_shutdown_clean = (not thread_alive) and (remaining == 0)
         return self.status()
 
@@ -1051,23 +1284,27 @@ class NiftyHistoricalReconciler:
         succeeded_calls = int(getattr(self._provider, "succeeded_historical_calls", 0))
         failed_calls = int(getattr(self._provider, "failed_historical_calls", 0))
         with self._lock:
+            entries = list(self._ledger.values())
+            exhausted_count = sum(1 for e in entries if e.exhausted)
+            parked_count = sum(1 for e in entries if e.exhausted or e.session_parked)
+            unresolved_bars = sum(len(e.missing) for e in entries)
             caught_up = (
                 self._has_checked_db
-                and not self._unreconciled_gaps_remain
+                and not self._ledger
                 and not self.session_expired
                 and not self._pending_windows
                 and not self._retry_windows
                 and self._in_flight_window is None
-                and not self._failed_windows
+                and not self._calendar_coverage_unknown_locked()
             )
             return ReconciliationStatus(
-                reconcile_healthy=self.reconcile_healthy,
+                reconcile_healthy=self._healthy_locked(),
                 session_expired=self.session_expired,
                 capacity_exhausted=self.capacity_exhausted,
                 pending_windows=len(self._pending_windows),
                 retry_pending_windows=len(self._retry_windows),
                 in_flight_windows=1 if self._in_flight_window is not None else 0,
-                failed_windows=len(self._failed_windows),
+                failed_windows=parked_count,
                 overflow_events=self.overflow_events,
                 reconcile_runs=self.reconcile_runs,
                 gaps_detected_1m=self.gaps_detected_1m,
@@ -1097,6 +1334,7 @@ class NiftyHistoricalReconciler:
                 has_checked_db=self._has_checked_db,
                 startup_scan_pending=self._startup_scan_requested,
                 calendar_configured=self._calendar is not None,
+                calendar_coverage_unknown=self._calendar_coverage_unknown_locked(),
                 calendar_source=(
                     getattr(self._calendar, "_default_source", None)
                     if self._calendar is not None
@@ -1107,4 +1345,8 @@ class NiftyHistoricalReconciler:
                     if self._calendar is not None
                     else 0
                 ),
+                unresolved_gap_windows=len(entries),
+                unresolved_missing_bars=unresolved_bars,
+                exhausted_gap_windows=exhausted_count,
+                gap_rearms_total=self.gap_rearms_total,
             )
