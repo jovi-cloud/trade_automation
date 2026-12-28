@@ -135,6 +135,8 @@ def build_kite_client() -> Any:
     session = LocalTokenStore(cfg.token_store_path).load()
     if session is None:
         raise SettlementFetchFatal("no stored Kite session; authenticate first")
+    from src.operations.read_only_kite import read_only
+
     kite = KiteConnect(api_key=cfg.api_key)
     kite.set_access_token(session.access_token)
-    return kite
+    return read_only(kite)

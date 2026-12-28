@@ -146,6 +146,324 @@ def _admission_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]
     ]
 
 
+_PILLAR_LABELS = {
+    "market_data": "A Market Data",
+    "account_data": "B Account Data",
+    "risk_profile": "C Risk Profile",
+    "broker_authentication": "D Broker Auth",
+    "order_execution": "E Order Exec",
+    "emergency_stop": "F Emergency Stop",
+    "compliance": "G Compliance",
+}
+
+
+def _readiness_kind(status: str) -> str:
+    text = str(status or "").upper()
+    if text == "READY":
+        return "OK"
+    if text == "BLOCKED":
+        return "CRITICAL"
+    if text in {"UNAVAILABLE", "DISCONNECTED"}:
+        return "WARN"
+    return "WARN"
+
+
+def _execution_readiness_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]]:
+    """Render engine readiness. Missing or disconnected evidence never reads as READY."""
+    engine = str(getattr(snap, "trading_engine_status", "") or "")
+    payload = getattr(snap, "execution_readiness", None)
+    quote = _quote_freshness_display(snap)
+    if "DISCONNECTED" in engine.upper() or not isinstance(payload, dict):
+        return [
+            ("Readiness Source", "UNAVAILABLE — engine health missing", "WARN"),
+            ("A Market Data", "UNAVAILABLE", "WARN"),
+            ("B Account Data", "UNAVAILABLE — genuine broker evidence absent", "WARN"),
+            ("C Risk Profile", "UNAVAILABLE", "WARN"),
+            ("D Broker Auth", "UNAVAILABLE", "WARN"),
+            ("E Order Exec", "BLOCKED — execution disabled or unverified", "CRITICAL"),
+            ("F Emergency Stop", "UNAVAILABLE", "WARN"),
+            ("G Compliance", "UNAVAILABLE", "WARN"),
+            ("Exec Ready", "NOT_READY", "CRITICAL"),
+            ("Observe", "UNAVAILABLE" if "DISCONNECTED" in engine.upper() else "AVAILABLE", "WARN"),
+            ("Quote Fresh", f"{quote} | execution eligibility STALE/UNVERIFIED", "WARN"),
+        ]
+
+    rows: list[tuple[str, str, str | None]] = [
+        ("Readiness Source", "ENGINE /api/health", "OK"),
+    ]
+    pillars = payload.get("pillars") if isinstance(payload.get("pillars"), list) else []
+    seen = set()
+    for item in pillars:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "")
+        status = str(item.get("status") or "UNAVAILABLE")
+        reason = str(item.get("reason") or "unverified")
+        label = _PILLAR_LABELS.get(name, name or "Pillar")
+        seen.add(name)
+        if status == "READY" and reason in {"", "ok"}:
+            text = "READY"
+        else:
+            text = f"{status} — {reason}"
+        rows.append((label, text, _readiness_kind(status)))
+    for name, label in _PILLAR_LABELS.items():
+        if name not in seen:
+            rows.append((label, "UNAVAILABLE — pillar missing", "WARN"))
+
+    ui = payload.get("ui_status") if isinstance(payload.get("ui_status"), dict) else {}
+    account_source = str(ui.get("account_data_freshness") or "UNAVAILABLE")
+    if "MOCK" in account_source.upper() or "PAPER" in account_source.upper():
+        account_source = "UNAVAILABLE — simulated account is not genuine"
+    rows.extend(
+        [
+            ("Account Evidence", account_source, "WARN"),
+            ("Funds/Margin", str(ui.get("funds_and_margin") or "UNAVAILABLE"), "WARN"),
+            ("Quote Fresh", f"{quote} | gate={ui.get('quote_freshness') or 'NOT_READY'}", "WARN"),
+            ("Stop Fresh", str(ui.get("stop_freshness") or "NOT_READY"), "WARN"),
+            ("Exec Ready", str(payload.get("overall") or "NOT_READY"), "CRITICAL"),
+            ("Observe", "AVAILABLE" if payload.get("observational_analysis_available") is True else "UNAVAILABLE",
+             "OK" if payload.get("observational_analysis_available") is True else "WARN"),
+        ]
+    )
+    if str(payload.get("overall") or "") == "READY" and payload.get("execution_ready") is not True:
+        rows.append(("Exec Ready Guard", "NOT_READY — overall READY refused without execution_ready", "CRITICAL"))
+    account_text = next((text for label, text, _kind in rows if label == "B Account Data"), "UNAVAILABLE")
+    obs = getattr(snap, "account_observation", None)
+    genuine_obs = isinstance(obs, dict) and obs.get("genuine") is True and obs.get("figures_display") == "GENUINE"
+    if genuine_obs:
+        rows.append(("Genuine Account", f"GENUINE {obs.get('identity_masked') or 'UNAVAILABLE'}", "OK"))
+    elif not str(account_text).startswith("READY"):
+        rows.append(("Genuine Account", "UNAVAILABLE", "WARN"))
+    as_of = str(payload.get("as_of") or "")
+    if as_of:
+        rows.append(("Readiness As Of", as_of, None))
+    rows.extend(_m9_execution_rows(snap))
+    rows.extend(_m10_readiness_rows(snap))
+    rows.extend(_m11_execution_rows(snap))
+    return rows
+
+
+def _m9_execution_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]]:
+    """M9 execution infrastructure. Missing evidence never reads as executable."""
+    payload = getattr(snap, "m9_execution", None)
+    if not isinstance(payload, dict):
+        return [
+            ("M9 Adapter", "UNAVAILABLE — disabled adapter view missing", "WARN"),
+            ("M9 Execution", "DISABLED", "CRITICAL"),
+            ("M9 Blockers", "engine m9_execution payload missing", "CRITICAL"),
+        ]
+    blockers = payload.get("blockers") if isinstance(payload.get("blockers"), list) else []
+    blocker_text = "; ".join(str(b) for b in blockers) if blockers else "none_reported"
+    mutation = "DISABLED" if payload.get("execution_disabled") is True else "UNVERIFIED"
+    return [
+        ("M9 Adapter", str(payload.get("adapter") or "DISABLED_ZERODHA"), "CRITICAL"),
+        ("M9 Execution", mutation, "CRITICAL"),
+        ("M9 Network Mutation", "NONE TRANSMITTED" if payload.get("network_mutation_transmitted") is False else "UNVERIFIED", "CRITICAL"),
+        ("M9 Blockers", blocker_text, "CRITICAL"),
+        ("M9 Emergency", "LOCAL FLAG IS NOT BROKER CANCEL PROOF", "CRITICAL"),
+        ("M9 Compliance", "NOT_READY — software checks are not a legal opinion", "WARN"),
+        ("M9 Signal Path", "STRATEGY SIGNAL NEVER BECOMES AN ORDER", "OK"),
+    ]
+
+
+def _m10_readiness_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]]:
+    """M10 production readiness. Missing evidence never reads as executable."""
+    payload = getattr(snap, "m10_readiness", None)
+    if not isinstance(payload, dict):
+        return [
+            ("M10 Analysis", "AVAILABLE", "OK"),
+            ("M10 Account", "UNAVAILABLE", "WARN"),
+            ("M10 Infrastructure", "IMPLEMENTED — runtime view missing", "WARN"),
+            ("M10 Execution Readiness", "INCOMPLETE", "CRITICAL"),
+            ("M10 Execution", "DISABLED", "CRITICAL"),
+        ]
+    states = payload.get("states") if isinstance(payload.get("states"), dict) else {}
+    blockers = payload.get("blockers") if isinstance(payload.get("blockers"), list) else []
+    return [
+        ("M10 Analysis", "AVAILABLE" if payload.get("analysis_available") is True else "UNAVAILABLE", "OK"),
+        ("M10 Account", "AVAILABLE" if payload.get("account_available") is True else "UNAVAILABLE", "WARN"),
+        ("M10 Infrastructure", "IMPLEMENTED" if payload.get("execution_infrastructure_implemented") is True else "UNAVAILABLE", "WARN"),
+        ("M10 Broker", str(states.get("broker_connection") or "UNAVAILABLE"), "WARN"),
+        ("M10 Account Freshness", str(states.get("account_freshness") or "UNAVAILABLE"), "WARN"),
+        ("M10 Market Freshness", str(states.get("market_data_freshness") or "NOT_READY"), "WARN"),
+        ("M10 Static IP", str(states.get("static_ip_readiness") or "NOT_CONFIGURED") + " — not verified", "CRITICAL"),
+        ("M10 Session", str(states.get("session_validity") or "UNVERIFIED"), "WARN"),
+        ("M10 Risk Profile", str(states.get("risk_profile") or "NOT_READY"), "WARN"),
+        ("M10 Runtime Risk", str(states.get("runtime_risk_confirmation") or "NOT_CONFIRMED"), "CRITICAL"),
+        ("M10 Compliance", "NOT_READY — software checks are not a legal opinion", "WARN"),
+        ("M10 Broker RMS", str(states.get("broker_rms") or "UNVERIFIED"), "CRITICAL"),
+        ("M10 OPS", str(states.get("ops_monitoring") or "UNVERIFIED"), "WARN"),
+        ("M10 Adapter", str(states.get("execution_adapter_state") or "DISABLED"), "CRITICAL"),
+        ("M10 Live Execution", str(states.get("live_execution") or "UNAVAILABLE"), "CRITICAL"),
+        ("M10 Reconciliation", str(states.get("order_reconciliation") or "UNVERIFIED"), "WARN"),
+        ("M10 Emergency", str(states.get("emergency_stop") or "ACTIVE_OR_UNVERIFIED"), "CRITICAL"),
+        ("M10 Execution Readiness", "INCOMPLETE", "CRITICAL"),
+        ("M10 Execution", "DISABLED", "CRITICAL"),
+        ("M10 Blockers", "; ".join(str(b) for b in blockers) if blockers else "none_reported", "CRITICAL"),
+        ("M10 Live Pilot", "NOT AUTHORIZED — live execution remains disabled", "CRITICAL"),
+    ]
+
+
+def _m11_dashboard_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]]:
+    payload = getattr(snap, "m11_execution", None)
+    if not isinstance(payload, dict):
+        return [
+            ("M11 Broker", "UNAVAILABLE", "WARN"),
+            ("M11 Exec Ready", "NOT_READY", "CRITICAL"),
+            ("M11 Emergency", "UNVERIFIED", "CRITICAL"),
+        ]
+    monitoring = payload.get("monitoring") if isinstance(payload.get("monitoring"), dict) else {}
+    states = payload.get("states") if isinstance(payload.get("states"), dict) else {}
+    return [
+        ("M11 Broker", str(monitoring.get("broker_connection") or "UNAVAILABLE"), "WARN"),
+        ("M11 Account", str(monitoring.get("account_freshness") or "UNAVAILABLE"), "WARN"),
+        ("M11 Exec Ready", "NOT_READY", "CRITICAL"),
+        ("M11 Risk", "RUNTIME CONFIRMATION FALSE", "CRITICAL"),
+        ("M11 Emergency", str(states.get("emergency_stop") or monitoring.get("emergency_stop") or "UNVERIFIED"), "CRITICAL"),
+    ]
+
+
+def _m11_positions_rows(dash: DashboardSnapshot | None) -> list[tuple[str, str, str | None]]:
+    if dash is None:
+        return [
+            ("M11 Orders", "UNAVAILABLE", "WARN"),
+            ("M11 Reconciliation", "UNVERIFIED", "WARN"),
+            ("M11 Execution", "DISABLED", "CRITICAL"),
+        ]
+    payload = getattr(dash, "m11_execution", None)
+    if not isinstance(payload, dict):
+        return [
+            ("M11 Orders", "UNAVAILABLE — payload missing", "WARN"),
+            ("M11 Reconciliation", "UNVERIFIED", "WARN"),
+            ("M11 Execution", "DISABLED", "CRITICAL"),
+        ]
+    monitoring = payload.get("monitoring") if isinstance(payload.get("monitoring"), dict) else {}
+
+    def _count_text(value: object) -> str:
+        if value in (None, ""):
+            return "UNAVAILABLE"
+        return str(value)
+
+    return [
+        ("M11 Open Orders", _count_text(monitoring.get("open_orders")), "WARN"),
+        ("M11 Positions", _count_text(monitoring.get("positions")), "WARN"),
+        ("M11 Reconciliation", str(monitoring.get("reconciliation_status") or "UNVERIFIED"), "WARN"),
+        ("M11 Execution", "DISABLED", "CRITICAL"),
+    ]
+
+
+def _m11_execution_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]]:
+    """M11 execution infrastructure. Missing evidence never reads as executable."""
+    payload = getattr(snap, "m11_execution", None)
+    if not isinstance(payload, dict):
+        return [
+            ("M11 Auth", "UNAVAILABLE — execution-auth view missing", "WARN"),
+            ("M11 Static IP", "NOT_CONFIGURED", "CRITICAL"),
+            ("M11 Adapter", "MUTATION_DISABLED", "CRITICAL"),
+            ("M11 Execution", "DISABLED", "CRITICAL"),
+        ]
+    states = payload.get("states") if isinstance(payload.get("states"), dict) else {}
+    auth = payload.get("auth") if isinstance(payload.get("auth"), dict) else {}
+    static_ip = payload.get("static_ip") if isinstance(payload.get("static_ip"), dict) else {}
+    monitoring = payload.get("monitoring") if isinstance(payload.get("monitoring"), dict) else {}
+    blockers = payload.get("blockers") if isinstance(payload.get("blockers"), list) else []
+    ip_state = str(states.get("static_ip") or static_ip.get("state") or "NOT_CONFIGURED")
+    if static_ip.get("verified") is True and ip_state != "VERIFIED":
+        ip_state = "CONFIGURED_UNVERIFIED"
+    return [
+        ("M11 Auth", str(states.get("execution_auth") or auth.get("execution_auth_state") or "AUTH_DISABLED"), "CRITICAL"),
+        ("M11 Auth Connection", str(auth.get("connection_state") or "DISCONNECTED"), "WARN"),
+        ("M11 Account Freshness", str(monitoring.get("account_freshness") or "UNAVAILABLE"), "WARN"),
+        ("M11 Static IP", ip_state, "CRITICAL"),
+        ("M11 Whitelist", str(states.get("whitelist") or ip_state), "CRITICAL"),
+        ("M11 Adapter", str(states.get("adapter") or "MUTATION_DISABLED"), "CRITICAL"),
+        ("M11 Reconciliation", str(states.get("reconciliation") or "UNVERIFIED"), "WARN"),
+        ("M11 Emergency", str(states.get("emergency_stop") or "UNVERIFIED"), "CRITICAL"),
+        ("M11 Execution Readiness", "NOT_READY", "CRITICAL"),
+        ("M11 Execution", "DISABLED", "CRITICAL"),
+        ("M11 Network Mutation", "NONE TRANSMITTED" if payload.get("mutation_network_transmitted") is False else "UNVERIFIED", "CRITICAL"),
+        ("M11 Blockers", "; ".join(str(b) for b in blockers) if blockers else "none_reported", "CRITICAL"),
+        ("M11 Options", "UNAVAILABLE — NFO deferred", "WARN"),
+    ]
+
+
+def _account_overview_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]]:
+    """Genuine account figures only. Mock/PAPER/stale/missing evidence stay UNAVAILABLE."""
+    engine = str(getattr(snap, "trading_engine_status", "") or "")
+    obs = getattr(snap, "account_observation", None)
+    if "DISCONNECTED" in engine.upper() or not isinstance(obs, dict):
+        return [
+            ("Account Identity", "UNAVAILABLE", "WARN"),
+            ("Account Funds", "UNAVAILABLE", "WARN"),
+            ("Account Margin", "UNAVAILABLE", "WARN"),
+            ("Account Positions", "UNAVAILABLE", "WARN"),
+            ("Account Orders", "UNAVAILABLE", "WARN"),
+            ("Account P&L", "UNAVAILABLE", "WARN"),
+            ("Account Freshness", "UNAVAILABLE", "WARN"),
+            ("Account Recon", "UNVERIFIED", "WARN"),
+        ]
+    source = str(obs.get("source") or "")
+    genuine = obs.get("genuine") is True and obs.get("figures_display") == "GENUINE" and source == "KITE_READ_ONLY"
+    if not genuine:
+        reason = str(obs.get("reason") or "broker_account_unavailable")
+        freshness = str(obs.get("freshness") or "UNAVAILABLE")
+        return [
+            ("Account Identity", "UNAVAILABLE", "WARN"),
+            ("Account Funds", "UNAVAILABLE — mock/PAPER/missing evidence is not genuine", "WARN"),
+            ("Account Margin", "UNAVAILABLE", "WARN"),
+            ("Account Positions", "UNAVAILABLE", "WARN"),
+            ("Account Orders", "UNAVAILABLE", "WARN"),
+            ("Account P&L", "UNAVAILABLE", "WARN"),
+            ("Account Freshness", f"{freshness} — {reason}", "WARN"),
+            ("Account Recon", "UNVERIFIED", "WARN"),
+        ]
+    positions = obs.get("positions") if isinstance(obs.get("positions"), list) else []
+    orders = obs.get("open_orders") if isinstance(obs.get("open_orders"), list) else []
+    recon = obs.get("reconciliation") if isinstance(obs.get("reconciliation"), dict) else {}
+    return [
+        ("Account Identity", str(obs.get("identity_masked") or "UNAVAILABLE"), "OK"),
+        ("Account Funds", str(obs.get("available_funds") or "UNAVAILABLE"), "OK"),
+        ("Account Margin", f"avail={obs.get('available_margin')} used={obs.get('used_margin')}", "OK"),
+        ("Account Positions", str(len(positions)), None),
+        ("Account Orders", str(len(orders)), None),
+        ("Account P&L", f"R={obs.get('realised_pnl')} U={obs.get('unrealised_pnl')}", None),
+        ("Account Freshness", f"{obs.get('freshness')} @ {obs.get('observed_at')}", "OK"),
+        ("Account Recon", str(recon.get("status") or "UNVERIFIED"), "OK" if recon.get("status") == "CLEAN" else "WARN"),
+    ]
+
+
+def _unified_health_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]]:
+    unified = getattr(snap, "unified_health", None)
+    if not isinstance(unified, dict):
+        return [
+            ("Unified Account", "UNAVAILABLE", "WARN"),
+            ("Unified Market", "UNAVAILABLE", "WARN"),
+            ("Unified Historical", "UNAVAILABLE", "WARN"),
+        ]
+    account = unified.get("account") if isinstance(unified.get("account"), dict) else {}
+    market = unified.get("market") if isinstance(unified.get("market"), dict) else {}
+    hist = unified.get("historical_research") if isinstance(unified.get("historical_research"), dict) else {}
+    return [
+        ("Unified Account", f"{account.get('status') or 'UNAVAILABLE'} | {account.get('reason') or 'unverified'}", "WARN"),
+        ("Unified Market", f"{market.get('source') or 'UNAVAILABLE'} | {market.get('freshness_5m') or 'UNAVAILABLE'} | {market.get('session_state') or 'UNKNOWN'}", "WARN"),
+        ("Unified Historical", f"{hist.get('provenance') or 'UNAVAILABLE'} | live_merge={hist.get('used_in_live_intelligence')}", None),
+    ]
+
+
+_SUMMARY_LABELS = ("Readiness Source", "A Market Data", "B Account Data", "Exec Ready", "Observe")
+
+
+def _execution_readiness_summary_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]]:
+    """Compact dashboard/workspace summary; full pillar reasons stay on System Health."""
+    return [row for row in _execution_readiness_rows(snap) if row[0] in _SUMMARY_LABELS]
+
+
+def _execution_readiness_compact_rows(snap: DashboardSnapshot) -> list[tuple[str, str, str | None]]:
+    """Two-row workspace summary so the existing risk panel does not overflow."""
+    keep = {"Exec Ready", "Observe"}
+    return [row for row in _execution_readiness_rows(snap) if row[0] in keep]
+
+
 def _quality_kind(snap: DashboardSnapshot) -> str | None:
     detail = snap.data_quality_detail or ""
     if detail.startswith("DATA_QUALITY_DEGRADED"):
@@ -341,7 +659,7 @@ def _latest_historical_qualified(decision: TradeDecisionSnapshot | None) -> str:
 
 def _classify_data_freshness(snap: DashboardSnapshot) -> tuple[str, str]:
     """Return independent (FRESH/DELAYED/STALE/UNKNOWN, badge_kind) from tick age."""
-    raw = str(snap.tick_age_display or "").strip()
+    raw = str(getattr(snap, "tick_age_display", "") or "").strip()
     if raw.endswith("s"):
         try:
             age = float(raw[:-1])
@@ -351,9 +669,43 @@ def _classify_data_freshness(snap: DashboardSnapshot) -> tuple[str, str]:
             return "FRESH", "OK"
         if age <= 60.0:
             return "DELAYED", "WARN"
-        is_closed = "CLOSED" in str(snap.market_session_status or "")
+        is_closed = "CLOSED" in str(getattr(snap, "market_session_status", "") or "")
         return "STALE", ("WARN" if is_closed else "ERROR")
     return "UNKNOWN", "NEUTRAL"
+
+
+def _quote_freshness_display(snap: DashboardSnapshot) -> str:
+    """Lead with tick-age freshness so collector 'OK (forming …)' cannot look execution-ready."""
+    tick_fresh, _kind = _classify_data_freshness(snap)
+    collector = str(getattr(snap, "candle_freshness_status", "UNKNOWN") or "UNKNOWN")
+    parts = [tick_fresh]
+    if "CLOSED" in str(getattr(snap, "market_session_status", "") or "").upper():
+        parts.append("market closed")
+    if collector and collector not in parts:
+        parts.append(f"collector={collector}")
+    return " | ".join(parts)
+
+
+def _exec_eligibility_text(
+    snap: DashboardSnapshot,
+    *,
+    engine_freshness: str | None = None,
+) -> str:
+    """Execution eligibility never reports READY from collector candle-builder OK."""
+    tick_fresh, _kind = _classify_data_freshness(snap)
+    session_closed = "CLOSED" in str(getattr(snap, "market_session_status", "") or "").upper()
+    collector_stale = "STALE" in str(getattr(snap, "candle_freshness_status", "") or "").upper()
+    engine_state = str(engine_freshness or "").upper()
+    engine_stale = bool(engine_state) and engine_state != "FRESH"
+    latest_missing = str(getattr(snap, "latest_1m_timestamp", "") or "") in {
+        "",
+        "NOT AVAILABLE",
+        "UNKNOWN",
+        "NONE",
+    }
+    if session_closed or tick_fresh == "STALE" or collector_stale or engine_stale or latest_missing:
+        return "REJECTED — STALE or unverified market evidence"
+    return "NOT READY — execution eligibility unverified"
 
 
 class DashboardScreen(QWidget):
@@ -868,6 +1220,8 @@ class DashboardScreen(QWidget):
                 ("Reconcile", snap.reconciliation_health_state, snap.reconciliation_health_state),
                 ("Recovery", snap.supervisor_state, snap.supervisor_state),
                 ("REAL Exec", "DISABLED" if not snap.real_execution_available else "ENABLED", "DISABLED" if not snap.real_execution_available else "OK"),
+                *_execution_readiness_summary_rows(snap),
+                *_m11_dashboard_rows(snap),
             ]
         )
 
@@ -991,17 +1345,31 @@ class TradingWorkspaceScreen(QWidget):
 
         # Zone E: Deterministic Risk Authority & Options Context
         self.rsk_panel = QorvexPanel("DETERMINISTIC RISK & OPTIONS CONTEXT", "READ_ONLY_LOCAL")
+        rsk_body = QWidget()
+        rsk_body.setStyleSheet(f"background: {QORVEX_COLORS['bg_surface']};")
+        rsk_lay = QVBoxLayout(rsk_body)
+        rsk_lay.setContentsMargins(0, 0, 0, 0)
+        rsk_lay.setSpacing(4)
         self.rsk_matrix = KeyValueMatrix(columns=2)
-        self.rsk_panel.body_layout.addWidget(self.rsk_matrix)
+        self.rsk_matrix.setStyleSheet(f"background: {QORVEX_COLORS['bg_surface']};")
+        rsk_lay.addWidget(self.rsk_matrix)
         self.lbl_rsk_summary = QLabel("Risk Summary: --")
         self.lbl_rsk_summary.setObjectName("MonoValue")
         self.lbl_rsk_summary.setWordWrap(True)
         self.lbl_rsk_summary.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        self.rsk_panel.body_layout.addWidget(self.lbl_rsk_summary)
-        self.rsk_panel.body_layout.addStretch(1)
+        rsk_lay.addWidget(self.lbl_rsk_summary)
+        rsk_lay.addStretch(1)
+        self.rsk_scroll = QScrollArea()
+        self.rsk_scroll.setWidgetResizable(True)
+        self.rsk_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.rsk_scroll.setStyleSheet(
+            f"QScrollArea {{ background: {QORVEX_COLORS['bg_surface']}; border: none; }}"
+        )
+        self.rsk_scroll.setWidget(rsk_body)
+        self.rsk_panel.body_layout.addWidget(self.rsk_scroll, 1)
         ctx_split.addWidget(self.rsk_panel)
 
-        ctx_split.setSizes([115, 165, 155])
+        ctx_split.setSizes([110, 150, 200])
         top_split.addWidget(ctx_split)
         top_split.setSizes([760, 610])
         outer_split.addWidget(top_split)
@@ -1318,7 +1686,30 @@ class TradingWorkspaceScreen(QWidget):
             if snap.risk_confirmed
             else " • Runtime PAPER confirmation pending (Confirm Risk required before Start PAPER)."
         )
-        self.lbl_rsk_summary.setText(f"Risk Summary: {eff_risk_reason}{confirm_note}")
+        if dash is None:
+            ready_note = "Exec Ready UNAVAILABLE — dashboard snapshot missing"
+        else:
+            compact = dict((label, text) for label, text, _kind in _execution_readiness_compact_rows(dash))
+            m9 = getattr(dash, "m9_execution", None)
+            m9_txt = "DISABLED" if isinstance(m9, dict) and m9.get("execution_disabled") is True else "UNAVAILABLE"
+            m10 = getattr(dash, "m10_readiness", None)
+            m10_txt = "DISABLED" if isinstance(m10, dict) and m10.get("execution_disabled") is True else "UNAVAILABLE"
+            m11 = getattr(dash, "m11_execution", None)
+            m11_txt = "DISABLED" if isinstance(m11, dict) and m11.get("execution_disabled") is True else "UNAVAILABLE"
+            ready_note = (
+                f"Exec Ready {compact.get('Exec Ready', 'NOT_READY')} • "
+                f"Observe {compact.get('Observe', 'UNAVAILABLE')} • "
+                f"M9 {m9_txt} • M10 {m10_txt} • M11 {m11_txt}"
+            )
+        self.lbl_rsk_summary.setText(f"{ready_note}\nRisk Summary: {eff_risk_reason}{confirm_note}")
+        exec_txt = "UNAVAILABLE"
+        obs_txt = "UNAVAILABLE"
+        if dash is not None:
+            compact = dict((label, text) for label, text, _kind in _execution_readiness_compact_rows(dash))
+            exec_txt = compact.get("Exec Ready", "NOT_READY")
+            obs_txt = compact.get("Observe", "UNAVAILABLE")
+        confirm_short = "CONFIRMED" if snap.risk_confirmed else "NOT CONFIRMED"
+        self.tw_kpi_risk.sub.setText(f"{confirm_short} • Exec {exec_txt} • Obs {obs_txt}")
 
         # Zone F: PAPER Controls & Position State + Blotter
         is_disconnected = snap.session_state == "DISCONNECTED"
@@ -2402,6 +2793,7 @@ class PositionsOrdersScreen(QWidget):
                 ("Broker Link", brk_st, "AMBER"),
                 ("Real Execution", "DISABLED (False)", "CRITICAL"),
                 ("Order Mutation", "DISABLED (False)", "CRITICAL"),
+                *_m11_positions_rows(dash),
             ]
         )
 
@@ -4358,16 +4750,19 @@ class MarketIntelligenceScreen(QWidget):
 
         bias_kind = "OK" if intel.bias == "BULLISH" else ("ERROR" if intel.bias == "BEARISH" else None)
         self.mkt_panel.set_source("LIVE_ENGINE" if intel.available and intel.freshness_5m == "FRESH" else "DEGRADED")
-        cur_regime = (decision.current.regime if decision and decision.current else None) or intel.trend
+        cur_regime = getattr(intel, "regime_display", None) or (decision.current.regime if decision and decision.current else None) or intel.trend
         assessed_ts = intel.assessed_at.isoformat() if hasattr(intel.assessed_at, "isoformat") else str(intel.assessed_at)
         self.mkt_matrix.set_entries(
             [
-                ("Market Regime", cur_regime, None),
+                ("Market Regime", f"{cur_regime} ({getattr(intel, 'regime', 'UNAVAILABLE')})", None),
+                ("Session State", str(getattr(intel, "session_state", "UNKNOWN")), "WARN"),
                 ("Trend Direction", intel.trend, None),
                 ("Market Bias", f"{intel.bias} (strength {intel.strength})", bias_kind),
                 ("Momentum", f"{intel.momentum} ({intel.momentum_pct}%)", None),
                 ("Volatility %", f"{intel.volatility_pct}%", None),
                 ("Structure", intel.strategy_assessment, None),
+                ("NON_EXECUTABLE", "True — analytical only, never a broker order", "CRITICAL"),
+                ("No-Trade Reason", str(getattr(intel, "no_trade_reason", "") or intel.rejection_reason), "WARN"),
                 ("Source / Updated", f"{intel.source} @ {assessed_ts}", None),
             ]
         )
@@ -4403,9 +4798,11 @@ class MarketIntelligenceScreen(QWidget):
                     _provisional_plan_entry(decision),
                     ("Risk Budget Check", f"{_risk_budget_label(cur.risk_status)} — {cur.risk_summary}", risk_kind),
                     ("Last Hist. Qualified", _latest_historical_qualified(decision), None),
-                    ("Tech Sentiment", str(intel.sentiment), None),
+                    ("Tech Sentiment", str(getattr(intel, "market_derived_sentiment", None) or intel.sentiment), None),
                     ("News Sentiment", news_sent, "AMBER"),
+                    ("Sentiment Source", str(getattr(intel, "sentiment_source", "UNAVAILABLE")), "AMBER"),
                     ("Options Ready", "NO (OPTIONS ACCESS: NOT ENABLED)", "WARN"),
+                    ("NON_EXECUTABLE", "True", "CRITICAL"),
                 ]
             )
             err_suffix = f" | Error: {intel.error}" if intel.error else ""
@@ -4585,11 +4982,13 @@ class SystemMonitoringScreen(QWidget):
         self,
         on_refresh: Callable[[], None] | None = None,
         on_navigate: Callable[[str], None] | None = None,
+        read_bars_fn: Callable[[str], CompletedBarsSnapshot] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._on_refresh = on_refresh or (lambda: None)
         self._on_navigate = on_navigate or (lambda _s: None)
+        self._read_bars_fn = read_bars_fn
         self._events: tuple[SystemEventItem, ...] = ()
         self._refreshed_at: datetime | None = None
         self._last_snap: DashboardSnapshot | None = None
@@ -4716,7 +5115,7 @@ class SystemMonitoringScreen(QWidget):
 
         # BOTTOM: Compact 5-Tab Diagnostic Workbench
         self.diag_tabs = QTabWidget()
-        self.diag_tabs.setMaximumHeight(165)
+        self.diag_tabs.setMaximumHeight(280)
         self.tab_infra_matrix = KeyValueMatrix(columns=3)
         self.tab_engine_matrix = KeyValueMatrix(columns=2)
         self.tab_mkt_matrix = KeyValueMatrix(columns=3)
@@ -4727,7 +5126,7 @@ class SystemMonitoringScreen(QWidget):
             ("Infrastructure", self.tab_infra_matrix, True),
             ("Engine", self.tab_engine_matrix, False),
             ("Market Data", self.tab_mkt_matrix, True),
-            ("Safety", self.tab_safety_matrix, False),
+            ("Safety", self.tab_safety_matrix, True),
             ("Diagnostics", self.tab_diag_matrix, True),
         ):
             w = QWidget()
@@ -4737,6 +5136,12 @@ class SystemMonitoringScreen(QWidget):
                 area = QScrollArea()
                 area.setWidgetResizable(True)
                 area.setFrameShape(QFrame.Shape.NoFrame)
+                area.setStyleSheet(
+                    f"QScrollArea {{ background: {QORVEX_COLORS['bg_surface']}; border: none; }}"
+                    f"QScrollArea > QWidget > QWidget {{ background: {QORVEX_COLORS['bg_surface']}; }}"
+                )
+                w.setStyleSheet(f"background: {QORVEX_COLORS['bg_surface']};")
+                mat.setStyleSheet(f"background: {QORVEX_COLORS['bg_surface']};")
                 area.setWidget(mat)
                 wl.addWidget(area)
                 self._telemetry_scrolls[title] = area
@@ -5012,11 +5417,32 @@ class SystemMonitoringScreen(QWidget):
                 ("Risk / Exec Gate", f"{paper.risk_decision if paper else 'N/A'} | REAL=False", "CRITICAL"),
             ]
         )
+        engine_src = "UNAVAILABLE"
+        engine_fresh = "UNAVAILABLE"
+        engine_last = "NOT AVAILABLE"
+        engine_bar_src = "UNAVAILABLE"
+        if self._read_bars_fn is not None:
+            try:
+                bars_snap = self._read_bars_fn("1m")
+                engine_src = str(bars_snap.source or "UNAVAILABLE")
+                engine_bar_src = str(bars_snap.bar_source or "UNAVAILABLE")
+                engine_fresh = str(bars_snap.freshness or "UNAVAILABLE")
+                engine_last = str(bars_snap.last_bar_at or "NOT AVAILABLE")
+            except Exception:  # noqa: BLE001
+                engine_src = "UNAVAILABLE"
+        tick_fresh, tick_kind = _classify_data_freshness(snap)
         self.tab_mkt_matrix.set_entries(
             [
                 ("Latest 1m Bar", snap.latest_1m_timestamp, None),
                 ("Latest 5m Bar", snap.latest_5m_timestamp, None),
-                ("Freshness", f"{snap.candle_freshness_status} (DB healthy != fresh bars)", "AMBER"),
+                ("Freshness", f"{_quote_freshness_display(snap)} (DB healthy != fresh bars)", tick_kind),
+                ("Provenance", snap.market_data_source or "UNAVAILABLE", "WARN" if not snap.market_data_source or snap.market_data_source == "UNAVAILABLE" else None),
+                ("Candle Source", snap.candle_source or "UNAVAILABLE", "WARN" if not snap.candle_source or snap.candle_source == "UNAVAILABLE" else None),
+                ("Engine Last 1m", engine_last, "WARN" if engine_last in {"NOT AVAILABLE", "UNAVAILABLE"} else None),
+                ("Engine Bars", f"{engine_src} ({engine_bar_src})", "WARN" if engine_src == "UNAVAILABLE" else None),
+                ("Engine Freshness", engine_fresh, "CRITICAL" if engine_fresh != "FRESH" else "OK"),
+                ("Kite Persist", "DISABLED — TRANSIENT_KITE_MEMORY (status persistence_enabled is in-memory writes)", "OK"),
+                ("Exec Eligibility", _exec_eligibility_text(snap, engine_freshness=engine_fresh), "CRITICAL"),
                 ("Market Session", f"{snap.market_session_status} (Last tick: {snap.last_tick_at})", None),
                 ("Feed Status", _feed_status_text(snap), _feed_kind(snap)),
                 ("Data Quality", snap.data_quality_detail, _quality_kind(snap)),
@@ -5031,6 +5457,9 @@ class SystemMonitoringScreen(QWidget):
                 ("Runtime Confirm", _runtime_risk_label(paper.risk_confirmed if paper else None), "OK" if (paper and paper.risk_confirmed) else "AMBER"),
                 ("Execution Gates", f"REAL={snap.real_execution_available} | MUT={snap.order_mutation_enabled}", "CRITICAL"),
                 ("Data / Options", "NIFTY INDEX ONLY | OPTIONS: DEFERRED", "AMBER"),
+                *_execution_readiness_rows(snap),
+                *_account_overview_rows(snap),
+                *_unified_health_rows(snap),
             ]
         )
         fails = ", ".join(snap.health_reasons) if snap.health_reasons else "NONE"

@@ -213,7 +213,7 @@ class MockedWorkflowTests(DesktopIntegrationBase):
         panel.disconnect_btn.click()
         snap = self.wait_idle(win)
         self.assertEqual(snap.state, m.DISCONNECTED)
-        self.assertIn("not revoked", panel.message_lbl.text())
+        self.assertIn("confirmed the API session was revoked", panel.message_lbl.text())
         self.assertFalse(self.store_path.exists())
         self.assert_no_secrets(win)
 
@@ -282,8 +282,15 @@ class MockedWorkflowTests(DesktopIntegrationBase):
         self.assertEqual(len({seen[k][0] for k in ("expired", "offline", "verified", "corrupt")}), 4)
         self.assert_no_secrets(win)
 
+    def freeze_engine_context(self, win) -> None:
+        """Stop every engine-snapshot writer of the feed/collector rows so the test is the only source."""
+        win._timer.stop()
+        win._unsubscribe()
+        self.pump_until(win, lambda: not win._refresh_in_flight)
+
     def test_auth_market_data_and_collector_are_independent(self) -> None:
         win = self.window(self.fixture_controller("success"))
+        self.freeze_engine_context(win)
         panel = win.broker_panel
         stale = SimpleNamespace(feed_overall_state="FEED_STALE", feed_status_display="STALE 40s",
                                 collector_process_state="RECOVERY_FAILED", supervisor_state="RECOVERY_FAILED")

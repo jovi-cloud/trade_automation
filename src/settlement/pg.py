@@ -13,6 +13,9 @@ from datetime import datetime
 from typing import Any, Callable, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
+from types import SimpleNamespace
+
+from src.market_data.data_policy import refuse_kite_persistence
 from src.settlement.canonical import (
     CANONICAL_NOT_DEPLOYED,
     CANONICAL_TABLE,
@@ -45,6 +48,9 @@ NOT_DEPLOYED = "settlement verification not deployed (migration 012 pending)"
 STATUS_VALUE_MISMATCH = "VALUE_MISMATCH"
 
 _FAILURE_KIND = "fetch_failure"
+
+
+_KITE_HISTORICAL_MARKER = SimpleNamespace(source="kite_historical")
 
 
 def schema_available(conn: Any) -> bool:
@@ -201,6 +207,7 @@ class PostgresSettlementStore(InMemoryObservationStore):
                     self._pointer[key] = int(row[12]) if row[12] is not None else None
 
     def append(self, obs: CandleObservation) -> bool:
+        refuse_kite_persistence((obs,), sink="postgres.market_bar_observations")
         if not super().append(obs):
             return False
         k, o = obs.key, obs.ohlc
@@ -215,6 +222,7 @@ class PostgresSettlementStore(InMemoryObservationStore):
         return True
 
     def append_failure(self, record: FailureRecord) -> None:
+        refuse_kite_persistence((_KITE_HISTORICAL_MARKER,), sink="postgres.market_bar_observations")
         super().append_failure(record)
         k = record.key
         with self._conn.cursor() as cur:
@@ -243,6 +251,8 @@ class PostgresSettlementStore(InMemoryObservationStore):
         return next_canonical_version(a, latest, now=a.key.close_time) is not None
 
     def record_assessment(self, a: SettlementAssessment, previous: tuple | None, *, now: datetime) -> None:
+        # Settled and canonical OHLC are derived only from Kite historical observations.
+        refuse_kite_persistence((_KITE_HISTORICAL_MARKER,), sink="postgres.market_bar_settlement")
         k, s = a.key, a.settled
         settled = (s.open, s.high, s.low, s.close) if s is not None else (None, None, None, None)
         with self._conn.cursor() as cur:
@@ -433,14 +443,16 @@ class PostgresSettlementInputProvider:
 
 
 def settlement_provider_from_env(environ: Mapping[str, str] | None = None) -> Any:
-    """PostgreSQL provider when NIFTY_OPS_DSN is configured; otherwise the unavailable provider."""
-    from src.monitoring.nifty_ops_connection import NIFTY_OPS_DSN_ENV, connect_nifty_ops
+    """Always the unavailable provider.
+
+    Settlement tables hold only persisted Kite historical candles, which the live engine must not
+    rely on (permanent Kite storage is prohibited). ``PostgresSettlementInputProvider`` remains for
+    explicit, owner-run inspection of existing data.
+    """
     from src.settlement.qualification import UnavailableSettlementProvider
 
-    source = os.environ if environ is None else environ
-    if not str(source.get(NIFTY_OPS_DSN_ENV) or "").strip():
-        return UnavailableSettlementProvider()
-    return PostgresSettlementInputProvider(lambda: connect_nifty_ops(environ=environ, autocommit=True))
+    del environ
+    return UnavailableSettlementProvider()
 
 
 __all__ = [

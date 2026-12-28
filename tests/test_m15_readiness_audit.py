@@ -31,15 +31,13 @@ class M15ReadinessAuditTests(unittest.TestCase):
             with redirect_stdout(buffer):
                 code = main(["--continuous", "--kite-live", "--paper-journal", str(path)])
             text = buffer.getvalue()
-            self.assertEqual(code, 3)
+            # M3 data compliance: Kite live data may never reach PAPER, confirmed or not.
+            self.assertEqual(code, 2)
             self.assertIn("command=continuous-kite-live", text)
-            self.assertIn("execution_mode=PAPER", text)
+            self.assertIn("status=REJECTED reason=kite_live_data_paper_prohibited", text)
+            self.assertIn("kite=not-loaded", text)
             self.assertIn("orders_placed=0", text)
-            self.assertIn("broker_order_apis=not_invoked", text)
-            self.assertIn("live_quotes_reached_paper=false", text)
-            self.assertIn("status=REFUSED", text)
-            self.assertIn("confirm_live_market_data_paper_required", text)
-            self.assertIn("admission_count=0", text)
+            self.assertFalse(path.exists())
         finally:
             folder.cleanup()
 

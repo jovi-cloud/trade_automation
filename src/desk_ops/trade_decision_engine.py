@@ -7,14 +7,13 @@ never fabricates options contracts, premiums, or execution permission.
 
 from __future__ import annotations
 
-from contextlib import closing
 from dataclasses import dataclass
+from dataclasses import replace as _dc_replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 from pathlib import Path
-import sqlite3
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
@@ -25,8 +24,10 @@ from src.desk_ops.nifty_intelligence import (
 )
 from src.desk_ops.owner_inputs import OwnerInputError, load_desk_config_json
 from src.desk_ops.risk_profile import RiskProfileError, validate_profile_dict
+from src.desk_ops.transient_records import buffer_for
 
 IST = ZoneInfo("Asia/Kolkata")
+TRADE_DECISIONS_NAMESPACE = "nifty_trade_decisions"
 
 DECISION_WAIT = "WAIT"
 DECISION_QUALIFIED = "QUALIFIED"
@@ -93,7 +94,7 @@ def evaluate_risk_constraints(
 ) -> RiskEvaluationResult:
     """Evaluate owner-approved risk constraints without modifying configuration."""
     cfg = desk_config
-    owner_approved_flag = bool(getattr(cfg, "owner_approved", True)) if cfg is not None else False
+    owner_approved_flag = getattr(cfg, "owner_approved", False) is True if cfg is not None else False
     if cfg is None and desk_config_path is not None:
         if not desk_config_path.exists():
             return RiskEvaluationResult(
@@ -105,7 +106,7 @@ def evaluate_risk_constraints(
             )
         try:
             raw = json.loads(desk_config_path.read_text(encoding="utf-8"))
-            owner_approved_flag = bool(raw.get("owner_approved", False))
+            owner_approved_flag = raw.get("owner_approved") is True
             cfg, errs = validate_profile_dict(raw)
             if errs:
                 return RiskEvaluationResult(
@@ -436,120 +437,26 @@ def _build_record(
     )
 
 
-def _ensure_decisions_schema(conn: sqlite3.Connection) -> None:
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS nifty_trade_decisions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            decision_id TEXT NOT NULL UNIQUE,
-            evaluated_at TEXT NOT NULL,
-            candle_timestamp_1m TEXT NOT NULL,
-            candle_timestamp_5m TEXT NOT NULL,
-            market_bias TEXT NOT NULL,
-            regime TEXT NOT NULL,
-            setup_classification TEXT NOT NULL,
-            confirmation_status TEXT NOT NULL,
-            passed_conditions_json TEXT NOT NULL,
-            failed_conditions_json TEXT NOT NULL,
-            invalidation_conditions_json TEXT NOT NULL,
-            risk_status TEXT NOT NULL,
-            risk_summary TEXT NOT NULL,
-            final_decision TEXT NOT NULL,
-            explanation TEXT NOT NULL
-        )
-        """
-    )
-    conn.commit()
-
-
 def record_trade_decision(journal_path: Path | None, rec: TradeDecisionRecord) -> bool:
-    """Persist decision auditable record; deduplicated by deterministic decision_id."""
+    """Record a decision in the engine's in-memory history, deduplicated by decision_id.
+
+    Conditions and explanations embed Kite-derived prices, so decisions are not written to disk.
+    ``journal_path`` only scopes the buffer.
+    """
     if journal_path is None:
         return False
-    journal_path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(str(journal_path))) as conn:
-        _ensure_decisions_schema(conn)
-        cur = conn.execute(
-            """
-            INSERT OR IGNORE INTO nifty_trade_decisions (
-                decision_id, evaluated_at, candle_timestamp_1m, candle_timestamp_5m,
-                market_bias, regime, setup_classification, confirmation_status,
-                passed_conditions_json, failed_conditions_json, invalidation_conditions_json,
-                risk_status, risk_summary, final_decision, explanation
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                rec.decision_id,
-                rec.evaluated_at,
-                rec.candle_timestamp_1m,
-                rec.candle_timestamp_5m,
-                rec.market_bias,
-                rec.regime,
-                rec.setup_classification,
-                rec.confirmation_status,
-                json.dumps(list(rec.passed_conditions)),
-                json.dumps(list(rec.failed_conditions)),
-                json.dumps(list(rec.invalidation_conditions)),
-                rec.risk_status,
-                rec.risk_summary,
-                rec.final_decision,
-                rec.explanation,
-            ),
-        )
-        conn.commit()
-        return cur.rowcount > 0
+    return buffer_for(TRADE_DECISIONS_NAMESPACE, journal_path).add(
+        rec.decision_id, _dc_replace(rec, executable_options_ready=False)
+    )
 
 
 def list_trade_decisions(
     journal_path: Path | None, *, limit: int = 25
 ) -> tuple[TradeDecisionRecord, ...]:
-    """Read persisted trade decisions in reverse chronological order."""
-    if journal_path is None or not journal_path.exists():
+    """In-memory trade decisions, newest first. Legacy SQLite rows are not read."""
+    if journal_path is None:
         return ()
-    with closing(sqlite3.connect(str(journal_path))) as conn:
-        tables = {
-            r[0]
-            for r in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
-        }
-        if "nifty_trade_decisions" not in tables:
-            return ()
-        rows = conn.execute(
-            """
-            SELECT decision_id, evaluated_at, candle_timestamp_1m, candle_timestamp_5m,
-                   market_bias, regime, setup_classification, confirmation_status,
-                   passed_conditions_json, failed_conditions_json, invalidation_conditions_json,
-                   risk_status, risk_summary, final_decision, explanation
-            FROM nifty_trade_decisions
-            ORDER BY id DESC
-            LIMIT ?
-            """,
-            (max(1, int(limit)),),
-        ).fetchall()
-    out: list[TradeDecisionRecord] = []
-    for r in rows:
-        out.append(
-            TradeDecisionRecord(
-                decision_id=str(r[0]),
-                evaluated_at=str(r[1]),
-                candle_timestamp_1m=str(r[2]),
-                candle_timestamp_5m=str(r[3]),
-                market_bias=str(r[4]),
-                regime=str(r[5]),
-                setup_classification=str(r[6]),
-                confirmation_status=str(r[7]),
-                passed_conditions=tuple(json.loads(r[8])),
-                failed_conditions=tuple(json.loads(r[9])),
-                invalidation_conditions=tuple(json.loads(r[10])),
-                risk_status=str(r[11]),
-                risk_summary=str(r[12]),
-                final_decision=str(r[13]),
-                explanation=str(r[14]),
-                executable_options_ready=False,
-            )
-        )
-    return tuple(out)
+    return buffer_for(TRADE_DECISIONS_NAMESPACE, journal_path).latest(limit)
 
 
 def run_trade_decision_cycle(
@@ -565,7 +472,6 @@ def run_trade_decision_cycle(
     intel_sink: Callable[[NiftyIntelligenceReport], None] | None = None,
 ) -> tuple[TradeDecisionRecord, tuple[TradeDecisionRecord, ...]]:
     """Run intelligence + risk evaluation + decision classification + persistence."""
-    from dataclasses import replace as _dc_replace
     from src.compliance.audit_trail import AuditTrailStore, default_audit_db_path
     from src.compliance.governance import GovernanceError, compute_config_fingerprint
 
@@ -654,9 +560,10 @@ def run_trade_decision_cycle(
                     actor="SYSTEM",
                     correlation_id=dec.decision_id,
                     occurred_at=now_ist,
+                    # The explanation embeds Kite-derived prices; audit keeps the outcome only.
                     payload={
                         "final_decision": dec.final_decision,
-                        "explanation": dec.explanation,
+                        "market_data_omitted": True,
                     },
                 )
     history = list_trade_decisions(journal_path, limit=25)

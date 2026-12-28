@@ -479,7 +479,9 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(win.strat_screen.strategy_intel_panel.research_table.rowCount(),
                                  len(K.FAMILIES) * len(K.HORIZON_BARS))
                 self.assertTrue(snap["persistence"]["enabled"])
-                self.assertEqual(snap["persistence"]["store"], "live_intelligence.sqlite")
+                # M3 data compliance: the UI keeps live intelligence in process memory only.
+                self.assertEqual(snap["persistence"]["store"], ":memory:")
+                self.assertFalse((root / "live_intelligence").exists())
             finally:
                 win._closed = True
                 win.close()

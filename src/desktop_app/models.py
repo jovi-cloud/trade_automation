@@ -241,6 +241,22 @@ class DashboardSnapshot:
     # Badge kind for the global feed status: the overall state, or RECONCILING while M2 keeps
     # in-progress reconciliation out of an otherwise HEALTHY overall state.
     feed_display_kind: str = ""
+    # M4.1 independent component evidence (src.operations.component_status).
+    database_state: str = "UNKNOWN"
+    database_detail: str = ""
+    collector_detail: str = ""
+    supervisor_detail: str = ""
+    # M6 engine readiness payload from /api/health. None means missing or disconnected.
+    execution_readiness: dict[str, Any] | None = None
+    # M7/M8 observational payloads. None means missing, disconnected, or not yet loaded.
+    account_observation: dict[str, Any] | None = None
+    unified_health: dict[str, Any] | None = None
+    # M9 execution infrastructure view. None means missing or disconnected.
+    m9_execution: dict[str, Any] | None = None
+    # M10 production-readiness view. None means missing or disconnected.
+    m10_readiness: dict[str, Any] | None = None
+    # M11 execution-infrastructure view. None means missing or disconnected.
+    m11_execution: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -428,6 +444,16 @@ class NiftyIntelligenceSnapshot:
     quality: str
     history: tuple[AnalysisHistoryItem, ...] = ()
     error: str | None = None
+    regime: str = "UNAVAILABLE"
+    regime_display: str = "UNCLEAR"
+    session_state: str = "UNKNOWN"
+    news_sentiment: str = "UNAVAILABLE"
+    market_derived_sentiment: str = "UNAVAILABLE"
+    sentiment_source: str = "UNAVAILABLE"
+    non_executable: bool = True
+    data_quality_status: str = "UNVERIFIED"
+    no_trade_reason: str = ""
+    historical_context: str = "UNAVAILABLE"
 
 
 @dataclass(frozen=True)
@@ -583,6 +609,16 @@ class NiftyIntelligenceSnapshot:
     quality: str
     history: tuple[AnalysisHistoryItem, ...] = ()
     error: str | None = None
+    regime: str = "UNAVAILABLE"
+    regime_display: str = "UNCLEAR"
+    session_state: str = "UNKNOWN"
+    news_sentiment: str = "UNAVAILABLE"
+    market_derived_sentiment: str = "UNAVAILABLE"
+    sentiment_source: str = "UNAVAILABLE"
+    non_executable: bool = True
+    data_quality_status: str = "UNVERIFIED"
+    no_trade_reason: str = ""
+    historical_context: str = "UNAVAILABLE"
 
 
 @dataclass(frozen=True)
@@ -728,6 +764,16 @@ class NiftyIntelligenceSnapshot:
     quality: str
     history: tuple[AnalysisHistoryItem, ...] = ()
     error: str | None = None
+    regime: str = "UNAVAILABLE"
+    regime_display: str = "UNCLEAR"
+    session_state: str = "UNKNOWN"
+    news_sentiment: str = "UNAVAILABLE"
+    market_derived_sentiment: str = "UNAVAILABLE"
+    sentiment_source: str = "UNAVAILABLE"
+    non_executable: bool = True
+    data_quality_status: str = "UNVERIFIED"
+    no_trade_reason: str = ""
+    historical_context: str = "UNAVAILABLE"
 
 
 @dataclass(frozen=True)

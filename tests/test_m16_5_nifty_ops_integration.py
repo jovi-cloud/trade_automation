@@ -180,19 +180,12 @@ class MissingDsnFailClosedTests(_ScrubbedEnvironment):
         with self.assertRaises(NiftyOpsTargetError):
             connect_nifty_ops({})
 
-    def test_supervisor_cli_refuses_missing_dsn_without_loading_kite(self):
-        out = io.StringIO()
-        with mock.patch.object(supervisor_cli, "load_kite_config") as load_config, \
-                mock.patch.object(supervisor_cli, "SubprocessCollectorRunner") as runner_cls, \
-                contextlib.redirect_stdout(out):
-            with tempfile.TemporaryDirectory() as tmp:
-                rc = supervisor_cli.main(["--lock-path", str(Path(tmp) / "sup.lock")])
-        self.assertEqual(rc, supervisor_cli.EXIT_NOT_READY)
-        text = out.getvalue()
-        self.assertIn(REASON_MISSING_OPS_DSN, text)
-        self.assertNotIn(SECRET, text)
-        load_config.assert_not_called()
-        runner_cls.assert_not_called()
+    def test_supervisor_cli_no_longer_gates_on_ops_dsn(self):
+        # M4A: the collector is memory-only; DSN-free startup is covered in test_p03_supervisor_readiness.
+        source = (REPO / "src" / "monitoring" / "supervisor_cli.py").read_text(encoding="utf-8")
+        self.assertNotIn("require_nifty_ops_dsn", source)
+        self.assertNotIn(REASON_MISSING_OPS_DSN, source)
+        self.assertNotIn("DatabaseReadiness", source)
 
 
 class NoDbStarFallbackTests(_ScrubbedEnvironment):
@@ -403,7 +396,8 @@ class SecretHygieneTests(_ScrubbedEnvironment):
 
 
 class SupervisorSubprocessEnvTests(_ScrubbedEnvironment):
-    def test_subprocess_receives_ops_dsn_env_without_printing_it(self):
+    def test_subprocess_never_receives_ops_dsn_env_and_never_prints_it(self):
+        # M3 data compliance: the collector keeps bars in memory only, so the DSN is withheld.
         os.environ[NIFTY_OPS_DSN_ENV] = GOOD_DSN
         captured = {}
 
@@ -420,30 +414,33 @@ class SupervisorSubprocessEnvTests(_ScrubbedEnvironment):
                 runner = SubprocessCollectorRunner(status_log_path=Path(tmp) / "status.jsonl")
                 runner.start()
         self.assertIsNotNone(captured.get("env"))
-        self.assertEqual(captured["env"].get(NIFTY_OPS_DSN_ENV), GOOD_DSN)
+        self.assertNotIn(NIFTY_OPS_DSN_ENV, captured["env"])
+        self.assertNotIn("--persist", captured["cmd"])
         printed = out.getvalue()
         self.assertNotIn(SECRET, printed)
         self.assertNotIn(GOOD_DSN, printed)
 
-    def test_subprocess_start_refuses_without_ops_dsn(self):
-        with tempfile.TemporaryDirectory() as tmp:
+    def test_real_subprocess_start_is_refused_inside_isolated_test_run(self):
+        with mock.patch.dict(os.environ, {"QORVEX_ISOLATED_TEST_RUN": "1"}), tempfile.TemporaryDirectory() as tmp:
             runner = SubprocessCollectorRunner(status_log_path=Path(tmp) / "status.jsonl")
             with self.assertRaises(RuntimeError) as ctx:
                 runner.start()
-        self.assertIn(NIFTY_OPS_DSN_ENV, str(ctx.exception))
+        self.assertIn("isolated test run", str(ctx.exception))
         self.assertNotIn(SECRET, str(ctx.exception))
 
 
 class CollectorCliWiringTests(_ScrubbedEnvironment):
-    def test_persist_flag_refuses_without_ops_dsn(self):
+    def test_persist_flag_is_refused_by_data_policy(self):
         from src.integrations.kite import collector_cli
 
+        os.environ[NIFTY_OPS_DSN_ENV] = GOOD_DSN
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             rc = collector_cli.main(["--persist"])
         self.assertEqual(rc, 1)
-        self.assertIn(NIFTY_OPS_DSN_ENV, out.getvalue())
+        self.assertIn(collector_cli.PERSIST_REFUSED_MESSAGE, out.getvalue())
         self.assertNotIn(SECRET, out.getvalue())
+        self.assertNotIn(GOOD_DSN, out.getvalue())
 
 
 if __name__ == "__main__":

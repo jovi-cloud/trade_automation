@@ -27,7 +27,8 @@ from src.desktop_app.remote_boundary import RemoteDeskEngineBoundary
 from src.historical_intelligence.lab_screen import HISTORICAL_LAB_SECTION, HistoricalIntelligenceLabScreen
 from src.historical_intelligence.store import DEFAULT_DB_RELATIVE as HISTORICAL_LAB_DB_RELATIVE
 from src.live_intelligence.evidence import default_pack_path
-from src.live_intelligence.service import LIVE_STORE_RELATIVE, LiveIntelligenceService
+from src.live_intelligence.service import LiveIntelligenceService
+from src.live_intelligence.store import TRANSIENT_STORE_PATH
 from src.desktop_app.models import NAV_SECTIONS, DeskCommand, DeskCommandResult
 from src.desktop_app.preferences import (
     UiPreferences,
@@ -133,9 +134,10 @@ class QorvexMainWindow(QMainWindow):
         self._refresh_pending = False
         self._latest_bundle: dict[str, object] | None = None
         self._dirty_screens: set[str] = set(NAV_SECTIONS)
+        # Forecasts embed Kite-derived prices; they are kept in memory only, never on disk.
         self._live_intel = LiveIntelligenceService(
             pack_path=default_pack_path(self._root_path),
-            store_path=self._journal_path.parent / LIVE_STORE_RELATIVE,
+            store_path=TRANSIENT_STORE_PATH,
         )
         self._live_bars_key: str | None = None
         self._live_bars: tuple = ()
@@ -298,7 +300,11 @@ class QorvexMainWindow(QMainWindow):
             on_refresh=self.refresh_async,
             on_navigate=self.select_section,
         )
-        self.sys_mon_screen = SystemMonitoringScreen(on_refresh=self.refresh_async, on_navigate=self.select_section)
+        self.sys_mon_screen = SystemMonitoringScreen(
+            on_refresh=self.refresh_async,
+            on_navigate=self.select_section,
+            read_bars_fn=self._boundary.read_completed_bars,
+        )
         self.settings_screen = SettingsScreen(
             refresh_interval_ms=self._prefs.refresh_interval_ms,
             brand_font=self._brand_font,
@@ -509,8 +515,12 @@ class QorvexMainWindow(QMainWindow):
         dq_detail = getattr(snap, "data_quality_detail", "")
         self.pill_feed.setToolTip(f"Data quality: {dq_detail}" if dq_detail else "")
         self.pill_col.set_status(f"COL: {snap.collector_process_state}", snap.collector_process_state)
-        self.pill_db.set_status(f"DB: {snap.persistence_health_state}", snap.persistence_health_state)
+        self.pill_col.setToolTip(getattr(snap, "collector_detail", ""))
+        db_state = getattr(snap, "database_state", None) or snap.persistence_health_state
+        self.pill_db.set_status(f"DB: {db_state}", db_state)
+        self.pill_db.setToolTip(getattr(snap, "database_detail", ""))
         self.pill_sup.set_status(f"SUP: {snap.supervisor_state}", snap.supervisor_state)
+        self.pill_sup.setToolTip(getattr(snap, "supervisor_detail", ""))
         if "DISCONNECTED" in snap.trading_engine_status:
             self.pill_eng.set_status("ENG: DISCONNECTED", "CRITICAL")
         elif "REMOTE" in snap.trading_engine_status:
@@ -526,6 +536,7 @@ class QorvexMainWindow(QMainWindow):
         self.broker_panel.set_collector_status(CollectorStatus(
             state=str(getattr(snap, "collector_process_state", "") or "NOT_REPORTED"),
             supervisor_state=str(getattr(snap, "supervisor_state", "") or "") or None))
+        self.broker_panel.set_account_observation(getattr(snap, "account_observation", None))
 
     def _apply_cycle_bundle(self, bundle: dict[str, object], *, active_only: bool) -> None:
         age = max(0.0, time.monotonic() - self._last_refresh_mono) if self._last_refresh_mono is not None else 0.0

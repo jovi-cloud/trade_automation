@@ -15,7 +15,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Callable, Mapping, Protocol
 
 from src.broker_auth import gates
 from src.broker_auth import models as m
@@ -96,8 +96,29 @@ class _SubprocessHelper:
                 stream.close()
 
 
+HELPER_ENV_ALLOWLIST = frozenset({
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATH", "PATHEXT", "TEMP", "TMP", "USERPROFILE",
+    "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "HOME", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+    "OS", "LANG", "LC_ALL", "TZ", "VIRTUAL_ENV", "PYTHONIOENCODING", "PYTHONUTF8", "PYTHONDONTWRITEBYTECODE",
+    "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+})
+HELPER_ENV_PREFIXES = ("KITE_",)
+
+
+def helper_environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Minimal environment for the helper: OS essentials plus ``KITE_*``. Database DSNs, engine URLs and other
+    application variables of the desktop process are never inherited."""
+    src = os.environ if source is None else source
+    return {k: v for k, v in src.items()
+            if k.upper() in HELPER_ENV_ALLOWLIST or k.upper().startswith(HELPER_ENV_PREFIXES)}
+
+
 class SubprocessHelperLauncher:
-    """Launches the helper as a separate Python process. ``fixture_args`` selects synthetic mode (tests)."""
+    """Launches the helper as a separate Python process. ``fixture_args`` selects synthetic mode (tests).
+
+    ``env=None`` gives the helper :func:`helper_environment` of the current process, not a full inheritance.
+    """
 
     def __init__(self, *, python: str | None = None, cwd: Path | None = None, fixture_args: tuple[str, ...] = (),
                  env: dict[str, str] | None = None):
@@ -112,7 +133,8 @@ class SubprocessHelperLauncher:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         popen = subprocess.Popen(cmd, cwd=str(self.cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                 env=self.env, creationflags=flags)
+                                 env=self.env if self.env is not None else helper_environment(),
+                                 creationflags=flags)
         return _SubprocessHelper(popen)
 
 

@@ -38,6 +38,7 @@ from src.execution.mock_kite import MockKiteAdapter
 from src.integrations.kite.order_read import KiteBrokerReadClient
 from src.operational_risk import option_sizing as sz
 
+_SPAWN_JOIN_TIMEOUT_S = 120.0
 
 def _mp_rolling_worker(
     db_path_str: str,
@@ -151,10 +152,10 @@ class P51CrossProcessRateControlTests(unittest.TestCase):
             for p in procs:
                 p.start()
             for _ in range(4):
-                ready_q.get(timeout=10.0)
+                ready_q.get(timeout=_SPAWN_JOIN_TIMEOUT_S)
             start_evt.set()
             for p in procs:
-                p.join(timeout=15.0)
+                p.join(timeout=_SPAWN_JOIN_TIMEOUT_S)
                 self.assertEqual(p.exitcode, 0)
 
             total_admitted = sum(out_q.get(timeout=5.0) for _ in range(4))
@@ -206,7 +207,9 @@ class P51EmergencyStopAuditTests(unittest.TestCase):
             out_q = ctx.Queue()
             p = ctx.Process(target=_mp_estop_reader_worker, args=(str(es_db), out_q))
             p.start()
-            p.join(timeout=10.0)
+            # A spawn child re-imports this module (~2.5 s idle, incl. kiteconnect); under full-suite
+            # CPU contention that was measured at ~40 s, so the bound covers start-up, not the check.
+            p.join(timeout=_SPAWN_JOIN_TIMEOUT_S)
             self.assertEqual(p.exitcode, 0)
             res = out_q.get(timeout=5.0)
             self.assertTrue(res.startswith("BLOCKED:"))

@@ -11,7 +11,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Callable, Mapping, Sequence
 
-from src.desk_ops.replay import MarketObservation
+from src.market_data.observations import MarketObservation
 from src.integrations.kite.nfo_instruments import (
     IndexInstrument,
     InstrumentSelectionError,

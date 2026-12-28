@@ -240,7 +240,8 @@ class HelperFixtureTests(_TempStore):
         self.assertTrue(self.store_path.exists())
         rc, events = self.run_helper("disconnect", "--acknowledge-collector-restart")
         self.assertEqual(rc, H.EXIT_OK)
-        self.assertIn("not revoked", self.result(events)["message"])
+        self.assertIn("confirmed the API session was revoked", self.result(events)["message"])
+        self.assertTrue(self.result(events)["remote_revoked"])
         self.assertFalse(self.store_path.exists())
 
     def test_fixture_mode_refuses_non_temporary_and_kite_paths(self) -> None:

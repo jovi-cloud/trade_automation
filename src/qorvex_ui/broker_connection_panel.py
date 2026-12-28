@@ -77,7 +77,9 @@ class BrokerConnectionPanel(QorvexPanel):
         self.account_lbl = QLabel()
         self.expiry_lbl = QLabel()
         self.verified_lbl = QLabel()
-        for w in (self.state_lbl, self.account_lbl, self.expiry_lbl, self.verified_lbl):
+        self.account_obs_lbl = QLabel("Genuine account: UNAVAILABLE — live authentication disabled")
+        self.account_obs_lbl.setWordWrap(True)
+        for w in (self.state_lbl, self.account_lbl, self.expiry_lbl, self.verified_lbl, self.account_obs_lbl):
             self.body_layout.addWidget(w)
 
         md_row = QHBoxLayout()
@@ -185,6 +187,9 @@ class BrokerConnectionPanel(QorvexPanel):
         self.message_lbl.setText(snap.message or "")
         self.guidance_lbl.setText(snap.guidance or "")
         live = snap.live_auth_enabled
+        if not hasattr(self, "_account_observation_text"):
+            self._account_observation_text = "Genuine account: UNAVAILABLE — live authentication disabled"
+        self.account_obs_lbl.setText(self._account_observation_text)
         self.connect_btn.setEnabled(live and not busy)
         self.verify_btn.setEnabled(live and not busy)
         self.disconnect_btn.setEnabled(live and not busy)
@@ -193,6 +198,20 @@ class BrokerConnectionPanel(QorvexPanel):
         tip = "" if live else m.RECOVERY_GUIDANCE[m.LIVE_AUTH_NOT_AUTHORISED]
         for b in (self.connect_btn, self.verify_btn, self.disconnect_btn):
             b.setToolTip(tip)
+
+    def set_account_observation(self, observation: dict | None) -> None:
+        if not isinstance(observation, dict) or observation.get("genuine") is not True:
+            reason = "broker_account_unavailable" if not isinstance(observation, dict) else str(observation.get("reason") or "UNAVAILABLE")
+            self._account_observation_text = f"Genuine account: UNAVAILABLE — {reason}"
+        else:
+            self._account_observation_text = (
+                f"Genuine account: {observation.get('identity_masked')} | "
+                f"Funds {observation.get('available_funds')} | "
+                f"Margin {observation.get('available_margin')} / used {observation.get('used_margin')} | "
+                f"P&L R {observation.get('realised_pnl')} U {observation.get('unrealised_pnl')} | "
+                f"{observation.get('freshness')} @ {observation.get('observed_at')}"
+            )
+        self.account_obs_lbl.setText(self._account_observation_text)
 
 
 class BrokerConnectionScreen(QWidget):

@@ -119,6 +119,25 @@ class CollectorProcessRunner(Protocol):
         """Return latest collector status dictionary, if available."""
 
 
+# The collector keeps Kite candles in memory only; it must never receive a database DSN.
+COLLECTOR_WITHHELD_ENV = ("NIFTY_OPS_DSN", "DATABASE_URL")
+ISOLATED_TEST_RUN_ENV = "QORVEX_ISOLATED_TEST_RUN"
+_REAL_POPEN = subprocess.Popen
+
+
+def collector_child_env(environ: dict[str, str] | None = None) -> dict[str, str]:
+    env = dict(os.environ if environ is None else environ)
+    for name in COLLECTOR_WITHHELD_ENV:
+        env.pop(name, None)
+    return env
+
+
+def refuse_real_launch_in_isolated_run(popen: Any) -> None:
+    """Never spawn a real collector process from an isolated test run (fake Popen is allowed)."""
+    if os.environ.get(ISOLATED_TEST_RUN_ENV) == "1" and popen is _REAL_POPEN:
+        raise RuntimeError("collector launch refused inside an isolated test run")
+
+
 class SubprocessCollectorRunner:
     """Runs src.integrations.kite.collector_cli as a supervised child process."""
 
@@ -142,22 +161,13 @@ class SubprocessCollectorRunner:
     def start(self) -> None:
         if self.is_alive():
             return
+        refuse_real_launch_in_isolated_run(subprocess.Popen)
         self._status_log_path.parent.mkdir(parents=True, exist_ok=True)
-        # Child must receive NIFTY_OPS_DSN via the environment without ever printing it.
-        from src.monitoring.nifty_ops_connection import NIFTY_OPS_DSN_ENV, NiftyOpsTargetError, require_nifty_ops_dsn
-
-        try:
-            require_nifty_ops_dsn()
-        except NiftyOpsTargetError as exc:
-            raise RuntimeError(str(exc)) from None
-        child_env = os.environ.copy()
-        if not child_env.get(NIFTY_OPS_DSN_ENV):
-            raise RuntimeError(f"{NIFTY_OPS_DSN_ENV} is not set; refusing to launch collector")
+        child_env = collector_child_env()
         cmd = [
             self._python,
             "-m",
             "src.integrations.kite.collector_cli",
-            "--persist",
             "--reconcile",
             "--status-interval-seconds",
             str(self._status_interval_seconds),

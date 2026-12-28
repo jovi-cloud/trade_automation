@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -129,6 +130,9 @@ class DashboardChartAndFeedStatusTests(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
+            # M4.1: RUNNING needs fresh status evidence, so the log's write time matches the clock.
+            status_path = root / "logs" / "nifty_collector_status.jsonl"
+            os.utime(status_path, (open_ts.timestamp() - 2, open_ts.timestamp() - 2))
             with patch("src.desktop_app.boundary.SingleInstanceCollectorLock.is_locked_by_other", return_value=True):
                 b_open = LocalDeskEngineBoundary(project_root=root, now_fn=lambda: open_ts)
                 snap_open = b_open.read_dashboard()

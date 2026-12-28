@@ -40,6 +40,20 @@ _ALL_STATES = frozenset(
 # States that block new admissions until reconciled.
 _BLOCKING_STATES = frozenset({STATE_UNCERTAIN, STATE_SUBMITTED})
 
+TERMINAL_STATES = frozenset({STATE_REJECTED, STATE_FILLED, STATE_CANCELLED})
+
+_OUTCOMES = frozenset({STATE_ACKED, STATE_PARTIAL, STATE_FILLED, STATE_REJECTED, STATE_CANCELLED})
+ALLOWED_TRANSITIONS: Mapping[str, frozenset[str]] = {
+    STATE_AUTHORISED: frozenset({STATE_SUBMITTED, STATE_REJECTED, STATE_CANCELLED}),
+    STATE_SUBMITTED: _OUTCOMES | {STATE_UNCERTAIN},
+    STATE_ACKED: _OUTCOMES | {STATE_UNCERTAIN},
+    STATE_PARTIAL: frozenset({STATE_PARTIAL, STATE_FILLED, STATE_CANCELLED, STATE_UNCERTAIN}),
+    STATE_UNCERTAIN: _OUTCOMES | {STATE_UNCERTAIN},
+    STATE_REJECTED: frozenset(),
+    STATE_FILLED: frozenset(),
+    STATE_CANCELLED: frozenset(),
+}
+
 _SCHEMA = (
     """
     CREATE TABLE broker_order_meta (
@@ -310,7 +324,14 @@ class BrokerOrderLedger:
         if record is None:
             raise LedgerError("order_not_found")
 
+        if new_state not in ALLOWED_TRANSITIONS[record.state]:
+            raise LedgerError(f"invalid_transition:{record.state}->{new_state}")
+
         qty = record.filled_qty if filled_qty is None else int(filled_qty)
+        if new_state != STATE_ACKED and qty < record.filled_qty:
+            raise LedgerError("filled_qty_must_not_decrease")
+        if new_state == STATE_ACKED and record.filled_qty > 0:
+            raise LedgerError("ack_must_not_reset_fills")
         if new_state == STATE_ACKED and qty > 0:
             raise LedgerError("ack_must_not_imply_fill")
         if new_state in {STATE_PARTIAL, STATE_FILLED} and qty <= 0:

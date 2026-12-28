@@ -128,7 +128,8 @@ class Stage2TelemetryMappingTests(unittest.TestCase):
                 now_fn=lambda: now,
             )
             snap = boundary.read_dashboard()
-            self.assertEqual(snap.nifty_spot, "25642.75")
+            # M4A data compliance: the price in the status log is never surfaced.
+            self.assertEqual(snap.nifty_spot, "NOT AVAILABLE")
             self.assertEqual(snap.tick_age_display, "2.0s")
             self.assertEqual(snap.accepted_ticks, 420)
             self.assertEqual(snap.market_data_connection, "CONNECTED")

@@ -176,6 +176,7 @@ def load_desk_config_json(path: str | Path) -> DeskConfig:
             if payload.get("risk_profile_approved_at") is None
             else str(payload.get("risk_profile_approved_at"))
         ),
+        owner_approved=True,
     )
 
 

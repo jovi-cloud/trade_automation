@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Protocol
@@ -79,7 +80,18 @@ from src.monitoring.feed_admission import (
     evidence_from_report,
 )
 from src.monitoring.lock import SingleInstanceCollectorLock
+from src.operations.component_status import (
+    COLLECTOR_RUNNING,
+    OperationalStatus,
+    derive_operational_status,
+)
+from src.operations.log_tail import read_tail_records
+from src.operations.supervisor_state import read_state as read_supervisor_state
 from src.options_paper.sqlite_repository import PaperJournalError, SqliteOptionsPaperRepository
+
+# Bounded alert-log tail for the dashboard (the full log is never re-read per refresh).
+ALERT_TAIL_RECORDS = 2000
+ALERT_TAIL_BYTES = 1024 * 1024
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -451,6 +463,10 @@ class LocalDeskEngineBoundary:
     def alerts_log_path(self) -> Path:
         return self._root / "logs" / "nifty_monitoring_alerts.jsonl"
 
+    @property
+    def supervisor_state_path(self) -> Path:
+        return self._root / "logs" / "nifty_collector_supervisor_state.json"
+
     def read_paper_workspace(self) -> PaperWorkspaceSnapshot:
         """Return the PAPER Trading Workspace read model."""
 
@@ -489,7 +505,7 @@ class LocalDeskEngineBoundary:
             )
         return RiskConfigSnapshot(
             loaded=True,
-            owner_approved=bool(payload.get("owner_approved", False)),
+            owner_approved=payload.get("owner_approved") is True,
             environment=str(payload.get("environment", "UNKNOWN")),
             config_path=str(path),
             settings=dict(payload.get("risk_settings") or {}),
@@ -500,6 +516,7 @@ class LocalDeskEngineBoundary:
 
     def _read_last_status_record(self) -> tuple[dict[str, Any] | None, str]:
         """Return (status_dict, telemetry_status) via bounded tail-read from EOF."""
+        self._last_status_kind = None
         path = self.collector_status_path
         if not path.exists():
             return None, "UNAVAILABLE"
@@ -535,28 +552,44 @@ class LocalDeskEngineBoundary:
             return None, "MALFORMED"
         if not isinstance(parsed, dict) or not isinstance(parsed.get("status"), dict):
             return None, "MALFORMED"
+        self._last_status_kind = str(parsed.get("event") or "status")
         return parsed["status"], "OK"
 
     def _read_all_alerts(self) -> list[dict[str, Any]]:
+        """Newest-last alert records from a bounded tail of the alert log."""
         path = self.alerts_log_path
         if not path.exists():
             return []
+        return read_tail_records(path, max_records=ALERT_TAIL_RECORDS, max_bytes=ALERT_TAIL_BYTES)
+
+    def _status_log_age_seconds(self, now: datetime) -> float | None:
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            age = now.timestamp() - self.collector_status_path.stat().st_mtime
         except OSError:
-            return []
-        records: list[dict[str, Any]] = []
-        for raw in lines:
-            text = raw.strip()
-            if not text:
-                continue
-            try:
-                rec = json.loads(text)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(rec, dict):
-                records.append(rec)
-        return records
+            return None
+        return None if age < 0 else age
+
+    def _operational_status(
+        self,
+        *,
+        now: datetime,
+        lock_active: bool,
+        alerts: list[dict[str, Any]],
+        status_summary: dict[str, Any] | None,
+        persistence_state: str | None,
+    ) -> OperationalStatus:
+        from src.monitoring.paper_health_providers import COLLECTOR_STATUS_MAX_AGE_SECONDS
+
+        return derive_operational_status(
+            now=now,
+            supervisor_alive=lock_active,
+            status_age_seconds=self._status_log_age_seconds(now) if status_summary is not None else None,
+            last_status_kind=getattr(self, "_last_status_kind", None) if status_summary is not None else None,
+            status_max_age_seconds=float(COLLECTOR_STATUS_MAX_AGE_SECONDS),
+            persistence_state=persistence_state,
+            alerts=alerts,
+            state_file=read_supervisor_state(self.supervisor_state_path),
+        )
 
     def list_events(self, *, limit: int = 20, _alerts: list[dict[str, Any]] | None = None) -> tuple[SystemEventItem, ...]:
         records = _alerts if _alerts is not None else self._read_all_alerts()
@@ -576,59 +609,27 @@ class LocalDeskEngineBoundary:
             )
         return tuple(items)
 
-    def _summarize_supervisor(
-        self, lock_active: bool, alerts: list[dict[str, Any]]
-    ) -> tuple[str, str, int, str, bool]:
-        restart_count = 0
-        last_recovery_event = "NONE"
-        recovery_failed = False
-
-        for rec in alerts:
-            ev_type = str(rec.get("event_type", ""))
-            if ev_type == "COLLECTOR_RESTART_INITIATED":
-                restart_count += 1
-                last_recovery_event = f"{ev_type} @ {rec.get('occurred_at', 'UNKNOWN')}"
-                recovery_failed = False
-            elif ev_type == "COLLECTOR_RECOVERY_SUCCEEDED":
-                last_recovery_event = f"{ev_type} @ {rec.get('occurred_at', 'UNKNOWN')}"
-                recovery_failed = False
-                restart_count = 0
-            elif ev_type == "RECOVERY_FAILED":
-                last_recovery_event = f"{ev_type} @ {rec.get('occurred_at', 'UNKNOWN')}"
-                recovery_failed = True
-
-        if lock_active:
-            supervisor_state = "ACTIVE"
-            collector_state = "RUNNING"
-        elif recovery_failed:
-            supervisor_state = "RECOVERY_FAILED"
-            collector_state = "STOPPED"
-        else:
-            supervisor_state = "STOPPED"
-            collector_state = "STOPPED"
-
-        return (
-            supervisor_state,
-            collector_state,
-            restart_count,
-            last_recovery_event,
-            recovery_failed,
-        )
-
     def read_dashboard(self) -> DashboardSnapshot:
         now = self._now_fn()
+        # The lock proves only that a supervisor process is alive, never that the collector runs.
         lock_active = SingleInstanceCollectorLock(
             self.supervisor_lock_path
         ).is_locked_by_other()
         status_summary, read_status = self._read_last_status_record()
         alerts = self._read_all_alerts()
-        (
-            supervisor_state,
-            collector_state,
-            recovery_attempts,
-            last_recovery_event,
-            recovery_failed,
-        ) = self._summarize_supervisor(lock_active, alerts)
+        ops = self._operational_status(
+            now=now,
+            lock_active=lock_active,
+            alerts=alerts,
+            status_summary=status_summary,
+            persistence_state=None,
+        )
+        supervisor_state = ops.supervisor.state
+        collector_state = ops.collector.state
+        recovery_attempts = ops.restart_count
+        last_recovery_event = ops.last_recovery_event
+        recovery_failed = ops.recovery_failed
+        collector_live = collector_state == COLLECTOR_RUNNING
 
         events = self.list_events(limit=10, _alerts=alerts)
         events_source = DATA_SOURCE_READ_ONLY if events else DATA_SOURCE_UNAVAILABLE
@@ -639,11 +640,12 @@ class LocalDeskEngineBoundary:
                 as_of=now,
                 collector_summary=status_summary,
             )
-            telemetry_source = DATA_SOURCE_LIVE if lock_active else DATA_SOURCE_READ_ONLY
-            telemetry_status = "LIVE_COLLECTOR" if lock_active else "HISTORICAL_LOG"
+            telemetry_source = DATA_SOURCE_LIVE if collector_live else DATA_SOURCE_READ_ONLY
+            telemetry_status = "LIVE_COLLECTOR" if collector_live else "HISTORICAL_LOG"
 
-            raw_price = status_summary.get("latest_price")
-            nifty_spot = str(raw_price) if raw_price not in (None, "") else "NOT AVAILABLE"
+            # Kite prices may not be read back from the persisted status log (older lines still
+            # carry latest_price); live spot comes from the engine's in-memory analysis instead.
+            nifty_spot = "NOT AVAILABLE"
 
             last_tick_dt = report.tick_health.last_tick_at
             last_tick_str = (
@@ -654,7 +656,7 @@ class LocalDeskEngineBoundary:
                 f"{tick_age_val:.1f}s" if tick_age_val is not None else "UNKNOWN"
             )
             accepted_ticks = report.tick_health.accepted_ticks
-            if not lock_active:
+            if not collector_live:
                 md_conn = "DISCONNECTED"
             elif status_summary.get("error") and report.tick_health.connection_state != "CONNECTED":
                 md_conn = "ERROR"
@@ -729,11 +731,17 @@ class LocalDeskEngineBoundary:
             session_status = "UNKNOWN"
             collector_telemetry = None
 
-        engine_status = (
-            "SUPERVISED COLLECTOR ACTIVE (UI independent)"
-            if lock_active
-            else "IDLE (no active collector lock)"
-        )
+        if collector_live:
+            engine_status = "SUPERVISED COLLECTOR ACTIVE (UI independent)"
+        elif lock_active:
+            engine_status = f"SUPERVISOR {supervisor_state}; COLLECTOR {collector_state} (UI independent)"
+        else:
+            engine_status = "IDLE (no active collector lock)"
+
+        database = ops.database
+        if database.state == "UNKNOWN" and collector_live and status_summary is not None:
+            database = replace(database, state=str(persistence_state),
+                               detail="collector persistence (fresh)", source="STATUS_LOG")
 
         feed = self._assess_feed_contract(report if status_summary is not None else None,
                                           lock_active, now)
@@ -837,6 +845,10 @@ class LocalDeskEngineBoundary:
             duplicate_ticks=duplicate_ticks,
             collector_telemetry=collector_telemetry,
             feed_display_kind=feed_display_kind,
+            database_state=database.state,
+            database_detail=database.detail,
+            collector_detail=ops.collector.detail,
+            supervisor_detail=ops.supervisor.detail,
             **feed_contract_fields(feed, source=feed_source),
         )
 
@@ -1443,6 +1455,16 @@ class LocalDeskEngineBoundary:
             quality=rep.quality,
             history=hist,
             error=rep.error,
+            regime=getattr(rep, "regime", "UNAVAILABLE"),
+            regime_display=getattr(rep, "regime_display", "UNCLEAR"),
+            session_state=getattr(rep, "session_state", "UNKNOWN"),
+            news_sentiment=getattr(rep, "news_sentiment", "UNAVAILABLE"),
+            market_derived_sentiment=getattr(rep, "market_derived_sentiment", "UNAVAILABLE"),
+            sentiment_source=getattr(rep, "sentiment_source", "UNAVAILABLE"),
+            non_executable=True,
+            data_quality_status=getattr(rep, "data_quality_status", "UNVERIFIED"),
+            no_trade_reason=getattr(rep, "no_trade_reason", "") or rep.rejection_reason,
+            historical_context=getattr(rep, "historical_context", "UNAVAILABLE"),
         )
 
     def read_trade_decision(self) -> TradeDecisionSnapshot:

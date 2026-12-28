@@ -7,8 +7,13 @@ No schema change is required. Exchange is stored on instruments. A bar is
 uniquely identified by the existing primary key (symbol, timeframe, bar_time).
 Saving the same key again updates that row in place, including source and
 is_complete.
+
+Kite-sourced bars (kite_websocket, kite_historical) are refused: Zerodha's guidance
+prohibits permanent storage of Kite market data. Live analysis uses
+src.market_data.transient_store instead.
 """
 
+from src.market_data.data_policy import refuse_kite_persistence
 from src.market_data.errors import MarketDataError, MarketDataQualityError
 from src.market_data.models import MarketBar, VOLUME_AVAILABLE
 from src.market_data.session import IST, require_aware
@@ -165,6 +170,7 @@ class PostgresMarketDataRepository:
         """
         if not bars:
             return 0
+        refuse_kite_persistence(bars, sink="postgres.market_bars")
         validation = validate_bars(bars)
         if not validation.is_valid:
             raise MarketDataQualityError(validation.issues)
@@ -193,6 +199,7 @@ class PostgresMarketDataRepository:
         """Validate, upsert bars, and classify inserted/upgraded/skipped outcomes atomically."""
         if not bars:
             return {"inserted": 0, "upgraded": 0, "skipped": 0}
+        refuse_kite_persistence(bars, sink="postgres.market_bars")
         validation = validate_bars(bars)
         if not validation.is_valid:
             raise MarketDataQualityError(validation.issues)

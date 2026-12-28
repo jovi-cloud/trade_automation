@@ -339,6 +339,8 @@ class LiveFeedBehaviourTests(unittest.TestCase):
         self.assertNotEqual(before, after)
         self.assertEqual(feed.selection.atm_strike, Decimal("22300"))
 
+    @unittest.skip("M3 data compliance: Kite live observations may not enter a PAPER ContinuousSession; "
+                   "refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation")
     def test_feed_failure_blocks_new_admissions_in_continuous(self):
         path = _path()
         repo = SqliteOptionsPaperRepository(path)
@@ -441,12 +443,10 @@ class LiveFeedBehaviourTests(unittest.TestCase):
         with redirect_stdout(buffer):
             code = main(["--continuous", "--kite-live", "--paper-journal", str(path)])
         text = buffer.getvalue()
-        self.assertEqual(code, 3)
-        self.assertIn("live_quotes_reached_paper=false", text)
+        self.assertEqual(code, 2)
         self.assertIn("orders_placed=0", text)
-        self.assertIn("broker_order_apis=not_invoked", text)
-        self.assertIn("status=REFUSED", text)
-        self.assertIn("confirm_live_market_data_paper_required", text)
+        self.assertIn("kite=not-loaded", text)
+        self.assertIn("status=REJECTED reason=kite_live_data_paper_prohibited", text)
 
 
 class ZzKiteImportCleanupTests(unittest.TestCase):

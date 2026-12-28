@@ -12,6 +12,7 @@ import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 from kiteconnect import exceptions as kite_exceptions
 
@@ -23,7 +24,7 @@ FIXTURE_USER_ID = "ZX9876"
 FIXTURE_OTHER_USER_ID = "QQ1111"
 
 SCENARIOS = ("success", "cancel", "timeout", "exchange_fail", "network_fail", "profile_fail", "profile_expired",
-             "profile_other_account", "leaky_error")
+             "profile_other_account", "leaky_error", "wrong_state", "root_path", "forged_first", "revoke_fail")
 
 
 class FixtureKite:
@@ -51,6 +52,11 @@ class FixtureKite:
     def set_access_token(self, token: str) -> None:
         self.access_token = token
 
+    def invalidate_access_token(self, access_token: str | None = None) -> bool:
+        if self.scenario == "revoke_fail":
+            raise ConnectionError("fixture revocation unreachable")
+        return True
+
     def profile(self) -> dict:
         if self.scenario == "profile_fail":
             raise RuntimeError("fixture profile service error")
@@ -68,19 +74,29 @@ def kite_factory(scenario: str, redirect_url: str):
 def browser_opener(scenario: str, redirect_url: str):
     """Fake browser: delivers the scenario's redirect to the local callback server on a background thread."""
 
-    def _open(_login_url: str) -> bool:
+    def _open(login_url: str) -> bool:
         if scenario == "timeout":
             return True
+        echoed = parse_qs(parse_qs(urlparse(login_url).query).get("redirect_params", [""])[0])
+        state = (echoed.get("state") or [""])[0]
         query = "status=cancelled" if scenario == "cancel" else f"status=success&request_token={FIXTURE_REQUEST_TOKEN}"
+        base = redirect_url
+        if scenario == "root_path":
+            parts = urlparse(redirect_url)
+            base = f"{parts.scheme}://{parts.netloc}/"
+        urls = [f"{base}?{query}&state={'not-the-login-state-0000' if scenario == 'wrong_state' else state}"]
+        if scenario == "forged_first":
+            urls.insert(0, f"{redirect_url}?status=success&request_token=forged-token-0000&state=forged-state-000000")
 
         def _deliver():
-            try:
-                with urllib.request.urlopen(f"{redirect_url}?{query}", timeout=5) as response:
-                    response.read()
-            except urllib.error.HTTPError as err:
-                err.close()
-            except OSError:
-                pass
+            for url in urls:
+                try:
+                    with urllib.request.urlopen(url, timeout=5) as response:
+                        response.read()
+                except urllib.error.HTTPError as err:
+                    err.close()
+                except OSError:
+                    pass
 
         threading.Thread(target=_deliver, name="fixture-browser", daemon=True).start()
         return True

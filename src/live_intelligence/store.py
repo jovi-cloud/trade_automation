@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 STORE_SCHEMA = "live_intelligence.store.v1"
+TRANSIENT_STORE_PATH = ":memory:"
 TABLES = ("forecast_records", "forecast_outcomes", "event_records", "event_forecasts", "event_outcomes")
 
 _DDL = """
@@ -64,12 +65,36 @@ def _append_only_triggers() -> str:
     return "\n".join(parts)
 
 
+class _SharedConnection:
+    """One in-memory connection reused by every caller; close() is a no-op so data survives."""
+
+    def __init__(self) -> None:
+        self._conn = sqlite3.connect(":memory:", isolation_level=None, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys=ON")
+
+    def execute(self, *args: Any) -> Any:
+        return self._conn.execute(*args)
+
+    def executescript(self, script: str) -> Any:
+        return self._conn.executescript(script)
+
+    def close(self) -> None:
+        return None
+
+
 class LiveIntelligenceStore:
+    """Append-only store. ``TRANSIENT_STORE_PATH`` keeps it in process memory (nothing on disk)."""
+
     def __init__(self, path: str | Path) -> None:
+        self.transient = str(path) == TRANSIENT_STORE_PATH
         self.path = Path(path)
         self._ready = False
+        self._shared = _SharedConnection() if self.transient else None
 
     def _connect(self) -> sqlite3.Connection:
+        if self._shared is not None:
+            return self._shared  # type: ignore[return-value]
         conn = sqlite3.connect(str(self.path), timeout=5.0, isolation_level=None)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
@@ -78,7 +103,8 @@ class LiveIntelligenceStore:
     def ensure(self) -> None:
         if self._ready:
             return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.transient:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as conn:
             conn.executescript(_DDL + _append_only_triggers())
             conn.execute("INSERT OR IGNORE INTO store_meta(key, value) VALUES ('schema', ?)", (STORE_SCHEMA,))
@@ -123,6 +149,8 @@ class LiveIntelligenceStore:
     # ------------------------------------------------------------------ reads (read-only connection)
 
     def _ro(self) -> sqlite3.Connection | None:
+        if self._shared is not None:
+            return self._shared if self._ready else None  # type: ignore[return-value]
         if not self.path.exists():
             return None
         conn = sqlite3.connect(f"file:{self.path.as_posix()}?mode=ro", uri=True, timeout=5.0)
@@ -163,4 +191,4 @@ def dumps(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, default=str, separators=(",", ":"))
 
 
-__all__ = ["LiveIntelligenceStore", "STORE_SCHEMA", "TABLES", "dumps"]
+__all__ = ["LiveIntelligenceStore", "STORE_SCHEMA", "TABLES", "TRANSIENT_STORE_PATH", "dumps"]

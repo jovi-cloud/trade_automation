@@ -231,20 +231,37 @@ def run_workflow(
                     }
                 ),
             )
-        result = admit_via_execution_gateway(
-            execution_route,
-            trace_id=trace_id,
-            decision=d,
-            risk_snapshot=risk_snapshot,
-            selected_symbol=selected.symbol,
-            option_type=selected.option_type,
-            stop=stop,
-            target=target,
-            cost_per_lot=cost_per_lot,
-            max_stop_age_seconds=max_stop_age_seconds,
-            now=now,
-            paper_ledger=ledger,
-        )
+        admit_entry = getattr(execution_route, "admit_entry", None)
+        if callable(admit_entry):
+            result = admit_entry(
+                trace_id=trace_id,
+                decision=d,
+                risk_snapshot=risk_snapshot,
+                selected=selected,
+                stop=stop,
+                target=target,
+                cost_per_lot=cost_per_lot,
+                max_stop_age_seconds=max_stop_age_seconds,
+                now=now,
+                paper_ledger=ledger,
+                underlying_as_of=ctx.as_of,
+                underlying_price=ctx.last_close,
+            )
+        else:
+            result = admit_via_execution_gateway(
+                execution_route,
+                trace_id=trace_id,
+                decision=d,
+                risk_snapshot=risk_snapshot,
+                selected_symbol=selected.symbol,
+                option_type=selected.option_type,
+                stop=stop,
+                target=target,
+                cost_per_lot=cost_per_lot,
+                max_stop_age_seconds=max_stop_age_seconds,
+                now=now,
+                paper_ledger=ledger,
+            )
         if result.outcome == OUTCOME_ADMITTED:
             detail = result.reason_detail or "Admitted via ExecutionGateway"
             return _record(

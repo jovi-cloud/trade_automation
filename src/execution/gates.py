@@ -35,6 +35,15 @@ def order_mutation_enabled() -> bool:
     return bool(REAL_EXECUTION_AVAILABLE)
 
 
+# Broker-side emergency cancel-all. Separate from order submission: enabling submission does not enable this,
+# and this is never enabled while order mutation is disabled. Do not flip without its own owner approval.
+BROKER_CANCEL_ALL_ENABLED = False
+
+
+def broker_cancel_all_enabled() -> bool:
+    return bool(BROKER_CANCEL_ALL_ENABLED) and order_mutation_enabled()
+
+
 def assert_not_real_broker_adapter(adapter_name: str) -> None:
     """Refuse any adapter that claims to place live Kite orders."""
     forbidden = {"kiteexecutionadapter", "livekiteadapter", "realkiteadapter", "kiteorderadapter"}

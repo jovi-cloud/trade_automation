@@ -445,8 +445,9 @@ class ProviderAndQualificationTests(unittest.TestCase):
 
     def test_provider_factory_and_unavailable_paths(self) -> None:
         self.assertIsInstance(settlement_provider_from_env({}), UnavailableSettlementProvider)
+        # M3 data compliance: persisted Kite bars are never read back for live settlement.
         p = settlement_provider_from_env({"NIFTY_OPS_DSN": "postgresql://x"})
-        self.assertIsInstance(p, PostgresSettlementInputProvider)
+        self.assertIsInstance(p, UnavailableSettlementProvider)
 
         def boom():
             raise ConnectionError("refused")

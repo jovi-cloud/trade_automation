@@ -17,7 +17,8 @@ EVENT_STATUS = "STATUS"
 EVENT_RESULT = "RESULT"
 EVENTS = (EVENT_STATE, EVENT_STATUS, EVENT_RESULT)
 
-_TOP_KEYS = {"v", "event", "state", "code", "ok", "message", "guidance", "configured", "session", "warning"}
+_TOP_KEYS = {"v", "event", "state", "code", "ok", "message", "guidance", "configured", "session", "warning",
+             "file_protection", "remote_revoked"}
 _SESSION_KEYS = {"validity", "masked_account", "broker", "created_at", "expected_expiry", "seconds_to_expiry",
                  "verified", "verified_at", "api_key_hint"}
 

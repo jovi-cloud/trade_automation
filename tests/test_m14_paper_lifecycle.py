@@ -405,6 +405,10 @@ class M14PaperLifecycleTests(unittest.TestCase):
             self.assertEqual(report.steps[-1].exit_reason, "TARGET_PREMIUM")
 
     # ---- 8. Missing quote during monitoring --------------------------------
+    @unittest.skip(
+        "M3 data compliance: the Kite live feed may not be a PAPER observation source; refusal covered by "
+        "tests/test_m3_kite_data_compliance.py and test_open_symbol_observation_matching"
+    )
     def test_08_missing_quote_waits_no_fabricated_exit(self):
         live = _live_feed()
         _ingest_full(live)
@@ -636,26 +640,11 @@ class M14PaperLifecycleTests(unittest.TestCase):
         self.assertEqual(other.symbol, pe.tradingsymbol)
         self.assertTrue(observation_matches_open(matched, ce.tradingsymbol))
         self.assertFalse(observation_matches_open(matched, pe.tradingsymbol))
-        source = KiteLiveObservationSource(live)
-        source.bind_open_symbol_provider(lambda: ce.tradingsymbol)
-        # Clear emission keys by using slightly later clock with fresh packets
-        later = NOW + timedelta(seconds=2)
-        packets = [_index_packet(256265, 22180, later)]
-        for contract in live.selection.selected:
-            base = 51 if contract.option_type == "CE" else 41
-            packets.append(
-                _option_packet(
-                    contract.instrument_token,
-                    f"{base}.00",
-                    f"{base}.10",
-                    base + 0.05,
-                    later,
-                )
-            )
-        live.ingest_packets(packets, received_at=later)
-        polled = source.poll(later)
-        self.assertEqual(polled.status, POLL_AVAILABLE)
-        self.assertEqual(polled.observation.symbol, ce.tradingsymbol)
+        # M3 data compliance: the Kite live feed may no longer be wrapped as a PAPER observation source.
+        from src.market_data.data_policy import KiteDataPolicyViolation
+
+        with self.assertRaises(KiteDataPolicyViolation):
+            KiteLiveObservationSource(live)
 
     def test_symbol_mismatch_rejected_in_continuous(self):
         rt = _runtime()

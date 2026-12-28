@@ -70,6 +70,7 @@ from src.desk_ops.replay import (
     run_timed_session,
 )
 from src.desk_ops.runtime import DeskRuntime, StartupRefused
+from src.market_data.data_policy import KITE_DATA_IN_SIMULATION_ENABLED, KITE_PAPER_PROHIBITED
 from src.market_data.models import VOLUME_AVAILABLE, MarketBar
 from src.operational_risk import option_sizing as sizing
 from src.options_engine.engine import ChainRow
@@ -659,7 +660,15 @@ def _run_continuous_kite_live(
     With confirm: compose via ``live_paper_factories`` (M16.2) or use injected
     harness/bundle/deps (M16.1). Plain argv without factories refuses without
     loading secrets. Never places broker orders.
+
+    Refused unconditionally: Kite live data must not be used for paper or simulated trading.
     """
+    if not KITE_DATA_IN_SIMULATION_ENABLED:
+        print("command=continuous-kite-live")
+        print(f"status=REJECTED reason={KITE_PAPER_PROHIBITED}")
+        print("kite=not-loaded")
+        print("orders_placed=0")
+        return EXIT_REJECTED
     if journal_path is None:
         print("status=REJECTED reason=--continuous --kite-live requires --paper-journal <path>")
         return EXIT_REJECTED

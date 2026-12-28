@@ -23,6 +23,7 @@ from src.desk_ops.feeds import OptionsChainSnapshot, SyntheticOptionsFeed, Synth
 from src.desk_ops.health import CollectorStatusSource
 from src.desk_ops.runtime import DeskRuntime
 from src.market_data.models import VOLUME_AVAILABLE, MarketBar
+from src.market_data.observations import MarketObservation
 from src.operational_risk import option_sizing as sizing
 from src.options_engine.engine import ChainRow
 from src.options_paper.repository import InMemoryOptionsPaperRepository, OptionsPaperRepository
@@ -135,33 +136,6 @@ class ReplayClock:
         self._now += self.step
         self.waits += 1
         return self._now
-
-
-@dataclass(frozen=True)
-class MarketObservation:
-    """One synthetic NIFTY option observation. `premium` is the print passed to mark."""
-
-    at: datetime
-    spot: Decimal
-    underlying_close: Decimal
-    bid: Decimal
-    ask: Decimal
-    premium: Decimal
-    origin: str = "SYNTHETIC_TEST"
-    last_price: Decimal | None = None
-    symbol: str | None = None
-    option_type: str | None = None
-    expiry: date | None = None
-    strike: Decimal | None = None
-    lot_size: int | None = None
-    multiplier: Decimal | None = None
-    tick_size: Decimal | None = None
-    metadata_as_of: datetime | None = None
-    volume: int | None = None
-
-    def __post_init__(self) -> None:
-        if self.at.tzinfo is None:
-            raise ValueError("observation time must be timezone-aware")
 
 
 @dataclass(frozen=True)

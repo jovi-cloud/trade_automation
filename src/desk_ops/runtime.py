@@ -75,8 +75,9 @@ class DeskRuntime:
     # M2 live feed health (CollectorFeedHealthSource-like). When set it is an admission gate and a
     # MONITOR_ONLY desk re-checks every gate on each pass, so verified recovery resumes entries.
     feed_health: Any = None
-    # R1.2: None (default) keeps direct PAPER admit. Explicit route uses ExecutionGateway.
-    execution_route: PipelineExecutionRoute | None = None
+    # R1.2: None (default) keeps direct PAPER admit. Explicit route uses ExecutionGateway, or the OMS
+    # when it is an OmsPaperRoute (src.execution.oms.paper_route) attached to ``ledger``.
+    execution_route: PipelineExecutionRoute | Any | None = None
     state: str = STOPPED
     startup_checks: list[StartupCheck] = field(default_factory=list)
     database_ok: bool = False

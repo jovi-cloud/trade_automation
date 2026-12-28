@@ -101,6 +101,10 @@ class PaperOperationalValidationTests(unittest.TestCase):
         self.assertEqual(cfg.risk_settings.max_open_positions, 1)
         self.assertEqual(cfg.risk_settings.max_exposure, Decimal("10000"))
 
+    @unittest.skip(
+        "M3 data compliance: LivePaperApplication over a Kite live feed is refused; synthetic PAPER lifecycle "
+        "remains covered by test_03..08 here and tests/test_m3_kite_data_compliance.py covers the refusal"
+    )
     def test_02_full_12_stage_paper_lifecycle_and_ui_integration(self) -> None:
         _ensure_qapp()
         with tempfile.TemporaryDirectory(prefix="qorvex_op_val_", ignore_cleanup_errors=True) as td:

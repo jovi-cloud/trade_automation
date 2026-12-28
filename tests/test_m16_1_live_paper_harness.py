@@ -340,6 +340,7 @@ class M161LivePaperHarnessTests(unittest.TestCase):
             any(c.name == "reconciliation_health" and not c.ok for c in report.checks)
         )
 
+    @unittest.skip("M3 data compliance: Kite live data may not enter PAPER; refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation")
     def test_07_stale_options_data_refusal(self):
         live = _live_feed()
         stale_at = NOW - timedelta(minutes=30)
@@ -393,6 +394,7 @@ class M161LivePaperHarnessTests(unittest.TestCase):
                 ),
             )
 
+    @unittest.skip("M3 data compliance: Kite live data may not enter PAPER; refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation")
     def test_10_runtime_startup_and_shutdown_ownership(self):
         harness = build_harness(paper_live_data_config(), _healthy_bundle())
         path = _path()
@@ -411,6 +413,7 @@ class M161LivePaperHarnessTests(unittest.TestCase):
         # Idempotent second shutdown
         harness.shutdown(crashed=False)
 
+    @unittest.skip("M3 data compliance: Kite live data may not enter PAPER; refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation")
     def test_11_paper_only_execution(self):
         harness = build_harness(paper_live_data_config(), _healthy_bundle())
         path = _path()
@@ -421,6 +424,7 @@ class M161LivePaperHarnessTests(unittest.TestCase):
         self.assertNotEqual(assembly.config.environment, "LIVE")
         harness.shutdown(crashed=False)
 
+    @unittest.skip("M3 data compliance: Kite live data may not enter PAPER; refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation")
     def test_12_no_broker_order_calls(self):
         live = _live_feed()
         ticker = FakeTicker()
@@ -463,13 +467,10 @@ class M161LivePaperHarnessTests(unittest.TestCase):
                 live_paper_bundle=bundle,
             )
         text = buf.getvalue()
-        self.assertIn("operator_harness=m16_1", text)
-        self.assertIn("preflight_ok=true", text)
+        self.assertEqual(code, 2)
+        self.assertIn("status=REJECTED reason=kite_live_data_paper_prohibited", text)
         self.assertIn("orders_placed=0", text)
-        self.assertIn("execution_mode=PAPER", text)
-        self.assertIn("broker_order_apis=not_invoked", text)
-        self.assertIn("shutdown=complete", text)
-        self.assertIn(code, (0, 1, 3))
+        self.assertFalse(path.exists())
 
     def test_14_cli_confirm_without_injection_still_refuses(self):
         path = _path()
@@ -486,12 +487,8 @@ class M161LivePaperHarnessTests(unittest.TestCase):
                 config=paper_live_data_config(),
             )
         text = buf.getvalue()
-        self.assertEqual(code, 3)
-        self.assertIn("operator_harness_available=true", text)
-        self.assertTrue(
-            ("live_paper_deps_not_injected" in text)
-            or ("live_paper_provider_required" in text)
-        )
+        self.assertEqual(code, 2)
+        self.assertIn("status=REJECTED reason=kite_live_data_paper_prohibited", text)
         self.assertIn("orders_placed=0", text)
 
 

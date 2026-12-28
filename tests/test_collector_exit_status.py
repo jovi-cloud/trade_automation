@@ -93,7 +93,7 @@ def _config():
     return SimpleNamespace(api_key="key", api_secret="secret", token_store_path="unused")
 
 
-def _run_main(collector_kwargs=None, *, persist=True, status_log=None, config_error=None):
+def _run_main(collector_kwargs=None, *, persist=False, status_log=None, config_error=None):
     """Run collector_cli.main() in-process with patched collaborators. Returns (rc, stdout, collector, persistence)."""
     collector_kwargs = dict(collector_kwargs or {})
     persistence = _FakePersistence(
@@ -110,7 +110,7 @@ def _run_main(collector_kwargs=None, *, persist=True, status_log=None, config_er
         created["collector"] = c
         return c
 
-    argv = ["--max-runtime-seconds", "0", "--calendar-path", "unused"]
+    argv = ["--max-runtime-seconds", "0", "--calendar-path", "unused", "--serve-bars-port", "0"]
     if persist:
         argv.append("--persist")
     if status_log is not None:

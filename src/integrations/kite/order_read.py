@@ -181,7 +181,8 @@ class KiteBrokerReadClient:
     """Read-only adapter over an injected Kite-like client.
 
     Expected client methods: ``orders()``, ``trades()``, ``positions()``,
-    ``order_history(order_id)``. No place/modify/cancel methods are called.
+    ``order_history(order_id)``, and optionally ``profile()`` / ``margins()``.
+    No place/modify/cancel methods are called.
     """
 
     def __init__(self, client_factory: Callable[[], Any]) -> None:
@@ -196,6 +197,30 @@ class KiteBrokerReadClient:
 
     def _client(self) -> Any:
         return self._client_factory()
+
+    def profile(self) -> Any:
+        try:
+            return self._client().profile()
+        except Exception as error:  # noqa: BLE001
+            raise BrokerReadError(f"kite_profile_failed:{type(error).__name__}") from error
+
+    def margins(self) -> Any:
+        try:
+            return self._client().margins()
+        except Exception as error:  # noqa: BLE001
+            raise BrokerReadError(f"kite_margins_failed:{type(error).__name__}") from error
+
+    def positions(self) -> Any:
+        try:
+            return self._client().positions()
+        except Exception as error:  # noqa: BLE001
+            raise BrokerReadError(f"kite_positions_failed:{type(error).__name__}") from error
+
+    def orders(self) -> Any:
+        try:
+            return self._client().orders()
+        except Exception as error:  # noqa: BLE001
+            raise BrokerReadError(f"kite_orders_failed:{type(error).__name__}") from error
 
     def fetch_orders(self) -> tuple[BrokerOrderView, ...]:
         try:

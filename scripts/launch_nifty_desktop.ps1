@@ -15,6 +15,21 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location -Path $ProjectRoot
 
+# Desktop UI must not inherit an isolated-test offscreen Qt platform.
+$QtPlatform = [string]$env:QT_QPA_PLATFORM
+if ($QtPlatform -and @("offscreen", "minimal", "vnc") -contains $QtPlatform.Trim().ToLowerInvariant()) {
+    Write-Host "[QORVEX] Clearing inherited QT_QPA_PLATFORM=$QtPlatform for desktop launch"
+    Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+}
+
+$ExistingUi = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
+    Where-Object { $_.CommandLine -and $_.CommandLine -like "*-m src.qorvex_ui*" })
+if ($ExistingUi.Count -gt 0) {
+    $Pids = ($ExistingUi | ForEach-Object { $_.ProcessId }) -join ","
+    Write-Host "[QORVEX] Desktop UI already running (PID $Pids); not starting a second instance."
+    exit 0
+}
+
 $PythonExe = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $PythonExe)) {
     Write-Host "[QORVEX] Virtual environment python not found at $PythonExe"

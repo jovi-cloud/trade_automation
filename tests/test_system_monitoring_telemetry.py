@@ -297,7 +297,15 @@ class BoundaryTelemetryTests(unittest.TestCase):
 
 class SystemMonitoringTelemetryUiTests(unittest.TestCase):
     ENGINE_KEYS = {"Engine State", "Heartbeat", "Decision Cycles", "Risk / Exec Gate"}
-    SAFETY_KEYS = {"Owner Risk", "Runtime Confirm", "Execution Gates", "Data / Options"}
+    SAFETY_KEYS = {
+        "Owner Risk", "Runtime Confirm", "Execution Gates", "Data / Options",
+        "Readiness Source", "A Market Data", "B Account Data", "C Risk Profile",
+        "D Broker Auth", "E Order Exec", "F Emergency Stop", "G Compliance",
+        "Exec Ready", "Observe", "Quote Fresh",
+        "Account Identity", "Account Funds", "Account Margin", "Account Positions",
+        "Account Orders", "Account P&L", "Account Freshness", "Account Recon",
+        "Unified Account", "Unified Market", "Unified Historical",
+    }
 
     def setUp(self) -> None:
         _qt_app()
@@ -410,15 +418,49 @@ class SystemMonitoringTelemetryUiTests(unittest.TestCase):
         self.assertEqual(set(sm.tab_safety_matrix._cells), self.SAFETY_KEYS)
         self.assertEqual(sm.tab_engine_matrix._cols, 2)
         self.assertEqual(sm.tab_safety_matrix._cols, 2)
-        self.assertEqual(sorted(sm._telemetry_scrolls), ["Diagnostics", "Infrastructure", "Market Data"])
+        self.assertEqual(sorted(sm._telemetry_scrolls), ["Diagnostics", "Infrastructure", "Market Data", "Safety"])
         for title, matrix in (("Market Data", sm.tab_mkt_matrix), ("Infrastructure", sm.tab_infra_matrix),
-                              ("Diagnostics", sm.tab_diag_matrix)):
+                              ("Diagnostics", sm.tab_diag_matrix), ("Safety", sm.tab_safety_matrix)):
             self.assertIs(sm._telemetry_scrolls[title].widget(), matrix)
-        for matrix in (sm.tab_engine_matrix, sm.tab_safety_matrix):
-            self.assertNotIsInstance(matrix.parentWidget().parentWidget(), QScrollArea)
+        self.assertNotIsInstance(sm.tab_engine_matrix.parentWidget().parentWidget(), QScrollArea)
+        self.assertIn("A Market Data", sm.tab_safety_matrix._cells)
+        self.assertIn("Exec Ready", sm.tab_safety_matrix._cells)
         self.assertIn("REAL=False", self._cell(sm.tab_safety_matrix, "Execution Gates"))
         self.assertFalse(REAL_EXECUTION_AVAILABLE)
         self.assertFalse(order_mutation_enabled())
+
+    def test_market_data_tab_rejects_stale_collector_ok(self) -> None:
+        snap = replace(
+            self.populated,
+            tick_age_display="19422.4s",
+            market_session_status="WEEKEND (CLOSED)",
+            candle_freshness_status="OK (forming 1m=0, 5m=0)",
+            latest_1m_timestamp="NOT AVAILABLE",
+            latest_5m_timestamp="NOT AVAILABLE",
+        )
+
+        def _bars(_tf: str):
+            from src.desktop_app.models import CompletedBarsSnapshot
+
+            return CompletedBarsSnapshot(
+                symbol="NIFTY",
+                timeframe="1m",
+                bars=(),
+                source="TRANSIENT_KITE_MEMORY",
+                bar_source="kite_historical",
+                last_bar_at="2026-12-24T15:29:00+05:30",
+                age_seconds=135000.0,
+                freshness="STALE",
+                error=None,
+            )
+
+        sm = SystemMonitoringScreen(read_bars_fn=_bars)
+        sm.render(snap)
+        self.assertIn("STALE", self._cell(sm.tab_mkt_matrix, "Freshness"))
+        self.assertIn("TRANSIENT_KITE_MEMORY", self._cell(sm.tab_mkt_matrix, "Engine Bars"))
+        self.assertEqual(self._cell(sm.tab_mkt_matrix, "Engine Freshness"), "STALE")
+        self.assertTrue(self._cell(sm.tab_mkt_matrix, "Exec Eligibility").startswith("REJECTED"))
+        self.assertIn("TRANSIENT_KITE_MEMORY", self._cell(sm.tab_mkt_matrix, "Kite Persist"))
 
 
 if __name__ == "__main__":

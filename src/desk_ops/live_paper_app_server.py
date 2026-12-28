@@ -7,6 +7,7 @@ Serves a single-page operator dashboard and control API over the authoritative
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -26,7 +27,24 @@ from src.settlement.display import display_state
 from src.settlement.lifecycle import CandleKey
 from src.settlement.pg import settlement_provider_from_env
 from src.desk_ops.risk_profile import RISK_SETTING_FIELDS, validate_profile_dict
+from src.desk_ops.engine_observation import collect_engine_observation, default_account_service
+from src.execution.account_snapshot_service import AccountSnapshotService
+from src.execution.execution_readiness import default_offline_readiness
 from src.execution.gates import REAL_EXECUTION_AVAILABLE, order_mutation_enabled
+from src.operations.log_redaction import redact
+
+_LOG = logging.getLogger(__name__)
+_DOMAIN_REFUSALS = (ValueError, RuntimeError, PermissionError, LookupError, LivePaperAppError)
+_MAX_REFUSAL_TEXT = 200
+
+
+def _safe_refusal(exc: BaseException) -> str:
+    """Client-facing refusal text. Domain refusals keep a redacted, bounded reason; any other exception
+    (OS, database, programming errors) is reported by type only and logged server-side."""
+    if isinstance(exc, _DOMAIN_REFUSALS) and not isinstance(exc, (KeyError, OSError)):
+        return redact(str(exc))[:_MAX_REFUSAL_TEXT]
+    _LOG.warning("engine command failed: %s", type(exc).__name__, exc_info=exc)
+    return f"{type(exc).__name__} (details withheld; see engine log)"
 
 _PAGE = """<!DOCTYPE html>
 <html lang="en">
@@ -123,7 +141,8 @@ ul.activity li { padding:.25rem 0; border-bottom:1px solid var(--line); color:va
 <script>
 const RISK_FIELDS = __RISK_FIELDS__;
 let riskState = null;
-function esc(v){ if(v===null||v===undefined) return '—'; return String(v); }
+function txt(v){ if(v===null||v===undefined) return '—'; return String(v); }
+function esc(v){ return txt(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function kv(el, rows){
   el.innerHTML = rows.map(([k,v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join('');
 }
@@ -146,7 +165,7 @@ function renderRiskForm(p){
     ['confirmed_at', conf.confirmed_at],
   ]);
   document.getElementById('risk_badge').textContent = conf.confirmed && !conf.stale
-    ? ('risk=confirmed:' + esc(p.risk_profile_id))
+    ? ('risk=confirmed:' + txt(p.risk_profile_id))
     : 'risk=unconfirmed';
   const errs = (p && p.validation_errors) || [];
   document.getElementById('risk_errors').textContent = errs.length ? errs.join(' | ') : '';
@@ -411,7 +430,9 @@ def make_handler(
     *,
     on_shutdown: Callable[[], None] | None = None,
     started_monotonic: float | None = None,
+    account_service: AccountSnapshotService | None = None,
 ):
+    account_service = account_service or default_account_service()
     cmd_lock = threading.Lock()
     cmd_cache: OrderedDict[str, tuple[int, dict[str, Any]]] = OrderedDict()
     endpoint_cache = EndpointResultCache(ttl_seconds=4.0, stamp_ttl_seconds=2.0)
@@ -490,7 +511,7 @@ def make_handler(
             try:
                 out = app.save_risk_profile(dict(payload))
             except Exception as exc:  # noqa: BLE001
-                return 409, {"accepted": False, "status": "REFUSED", "message": f"PAPER save_risk_profile refused: {exc}", "data": {}}
+                return 409, {"accepted": False, "status": "REFUSED", "message": f"PAPER save_risk_profile refused: {_safe_refusal(exc)}", "data": {}}
             return 200, {
                 "accepted": True,
                 "status": "SAVED_UNCONFIRMED",
@@ -505,7 +526,7 @@ def make_handler(
             try:
                 out = fn()
             except Exception as exc:  # noqa: BLE001
-                return 409, {"accepted": False, "status": "REFUSED", "message": f"PAPER {method_name} refused: {exc}", "data": {}}
+                return 409, {"accepted": False, "status": "REFUSED", "message": f"PAPER {method_name} refused: {_safe_refusal(exc)}", "data": {}}
             return 200, {
                 "accepted": True,
                 "status": "OK",
@@ -518,6 +539,27 @@ def make_handler(
         def log_message(self, fmt: str, *args: Any) -> None:
             # Keep server quiet; activity belongs in the app snapshot.
             return
+
+        def _local_names(self) -> set[str]:
+            port = int(self.server.server_address[1])
+            return {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+
+        def _refuse_foreign(self, *, state_changing: bool) -> bool:
+            """403 for DNS-rebinding hosts and, on POST, cross-site browser requests."""
+            host = (self.headers.get("Host") or "").strip().lower()
+            reason = None
+            if host and host not in self._local_names():
+                reason = "host_not_loopback"
+            elif state_changing:
+                origin = (self.headers.get("Origin") or "").strip().lower()
+                if origin and origin.removeprefix("http://") not in self._local_names():
+                    reason = "cross_origin_request"
+                elif (self.headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
+                    reason = "cross_site_request"
+            if reason is None:
+                return False
+            self._send(403, _json_bytes({"error": "forbidden", "reason": reason}), "application/json")
+            return True
 
         def _send(self, code: int, body: bytes, content_type: str) -> None:
             self.send_response(code)
@@ -571,6 +613,8 @@ def make_handler(
             }
 
         def do_GET(self) -> None:  # noqa: N802
+            if self._refuse_foreign(state_changing=False):
+                return
             parsed = urlparse(self.path)
             path = parsed.path
             if path in ("/", "/index.html"):
@@ -658,34 +702,14 @@ def make_handler(
 
                 def _compute_intel() -> dict[str, Any]:
                     journal_path = getattr(getattr(app, "paths", None), "journal", None)
-                    rep = evaluate_live_nifty_intelligence(journal_path=journal_path, record_history=True)
+                    observed = collect_engine_observation(
+                        account_service=account_service,
+                        journal_path=journal_path,
+                        record_history=True,
+                    )
+                    payload = dict(observed.get("intelligence") or {})
                     hist = list_analysis_history(journal_path, limit=h_limit)
-                    return {
-                        "assessed_at": rep.assessed_at.isoformat(),
-                        "available": rep.available,
-                        "source": rep.source,
-                        "freshness_1m": rep.freshness_1m,
-                        "freshness_5m": rep.freshness_5m,
-                        "last_1m_at": rep.last_1m_at,
-                        "last_5m_at": rep.last_5m_at,
-                        "last_close": rep.last_close,
-                        "bias": rep.bias,
-                        "strength": rep.strength,
-                        "trend": rep.trend,
-                        "momentum": rep.momentum,
-                        "momentum_pct": rep.momentum_pct,
-                        "volatility_pct": rep.volatility_pct,
-                        "support": rep.support,
-                        "resistance": rep.resistance,
-                        "vwap": rep.vwap,
-                        "sentiment": rep.sentiment,
-                        "strategy_assessment": rep.strategy_assessment,
-                        "candidate_status": rep.candidate_status,
-                        "rejection_reason": rep.rejection_reason,
-                        "warnings": list(rep.warnings),
-                        "quality": rep.quality,
-                        "error": rep.error,
-                        "history": [
+                    payload["history"] = [
                             {
                                 "recorded_at": h.recorded_at,
                                 "candle_timestamp": h.candle_timestamp,
@@ -703,8 +727,8 @@ def make_handler(
                                 "warnings": h.warnings,
                             }
                             for h in hist
-                        ],
-                    }
+                        ]
+                    return payload
 
                 payload, _ = endpoint_cache.get_or_compute(
                     f"intelligence:{h_limit}",
@@ -717,6 +741,21 @@ def make_handler(
                 return
             if path == "/api/health":
                 snap = app.snapshot()
+                try:
+                    observed = collect_engine_observation(account_service=account_service)
+                    readiness = observed.get("execution_readiness") or default_offline_readiness().to_dict()
+                    account_observation = observed.get("account_observation")
+                    unified_health = observed.get("unified_health")
+                    m9_execution = observed.get("m9_execution")
+                    m10_readiness = observed.get("m10_readiness")
+                    m11_execution = observed.get("m11_execution")
+                except Exception:  # noqa: BLE001
+                    readiness = default_offline_readiness().to_dict()
+                    account_observation = None
+                    unified_health = None
+                    m9_execution = None
+                    m10_readiness = None
+                    m11_execution = None
                 self._send(
                     200,
                     _json_bytes(
@@ -728,11 +767,43 @@ def make_handler(
                             "session_id": snap.get("session_id"),
                             "real_execution_available": REAL_EXECUTION_AVAILABLE,
                             "order_mutation_enabled": order_mutation_enabled(),
+                            "execution_readiness": readiness,
+                            "account_observation": account_observation,
+                            "unified_health": unified_health,
+                            "m9_execution": m9_execution,
+                            "m10_readiness": m10_readiness,
+                            "m11_execution": m11_execution,
                             "uptime_seconds": round(max(0.0, time.monotonic() - t0), 3),
                         }
                     ),
                     "application/json",
                 )
+                return
+            if path == "/api/account":
+                try:
+                    observed = collect_engine_observation(account_service=account_service)
+                    payload = observed.get("account_observation") or {
+                        "freshness": "UNAVAILABLE",
+                        "reason": observed.get("account_error") or "broker_account_unavailable",
+                        "genuine": False,
+                        "figures_display": "UNAVAILABLE",
+                    }
+                except Exception as exc:  # noqa: BLE001
+                    payload = {
+                        "freshness": "UNAVAILABLE",
+                        "reason": f"account_observation_failed:{type(exc).__name__}",
+                        "genuine": False,
+                        "figures_display": "UNAVAILABLE",
+                    }
+                self._send(200, _json_bytes(payload), "application/json")
+                return
+            if path == "/api/unified":
+                try:
+                    observed = collect_engine_observation(account_service=account_service)
+                    payload = observed.get("unified_health") or {"error": "unified_unavailable"}
+                except Exception as exc:  # noqa: BLE001
+                    payload = {"error": f"unified_observation_failed:{type(exc).__name__}"}
+                self._send(200, _json_bytes(payload), "application/json")
                 return
             if path == "/api/snapshot":
                 self._send(200, _json_bytes(app.snapshot()), "application/json")
@@ -743,6 +814,8 @@ def make_handler(
             self._send(404, b'{"error":"not_found"}', "application/json")
 
         def do_POST(self) -> None:  # noqa: N802
+            if self._refuse_foreign(state_changing=True):
+                return
             path = urlparse(self.path).path
             try:
                 if path == "/api/shutdown":
@@ -803,7 +876,7 @@ def make_handler(
                 self._send(200, _json_bytes(payload), "application/json")
             except LivePaperAppError as error:
                 body = app.snapshot()
-                body["error"] = str(error)
+                body["error"] = _safe_refusal(error)
                 self._send(409, _json_bytes(body), "application/json")
             except json.JSONDecodeError:
                 self._send(400, _json_bytes({"error": "invalid_json"}), "application/json")
@@ -817,6 +890,9 @@ def make_handler(
     return Handler
 
 
+LOOPBACK_BIND_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
 class LivePaperAppServer:
     def __init__(
         self,
@@ -825,11 +901,15 @@ class LivePaperAppServer:
         host: str = "127.0.0.1",
         port: int = 8765,
         on_shutdown: Callable[[], None] | None = None,
+        account_service: AccountSnapshotService | None = None,
     ) -> None:
+        if host not in LOOPBACK_BIND_HOSTS:
+            raise ValueError(f"non_loopback_bind_refused:{host}")
         self.app = app
         self.host = host
         self.port = port
         self._on_shutdown = on_shutdown
+        self._account_service = account_service or default_account_service()
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._bound_port: int = port
@@ -839,7 +919,7 @@ class LivePaperAppServer:
         return self._bound_port
 
     def start(self) -> str:
-        handler = make_handler(self.app, on_shutdown=self._on_shutdown)
+        handler = make_handler(self.app, on_shutdown=self._on_shutdown, account_service=self._account_service)
         self._httpd = ThreadingHTTPServer((self.host, self.port), handler)
         self._bound_port = int(self._httpd.server_address[1])
         self._thread = threading.Thread(target=self._httpd.serve_forever, name="live-paper-ui", daemon=True)

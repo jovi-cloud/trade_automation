@@ -22,6 +22,7 @@ from src.desk_ops.replay import (
     ReplayStep,
 )
 from src.desk_ops.runtime import DeskRuntime, StartupRefused
+from src.market_data.data_policy import KiteDataPolicyViolation, refuse_kite_in_simulation
 from src.options_paper.service import ManualStop, TargetInput
 from src.options_paper.sqlite_repository import PaperRecovery, SqliteOptionsPaperRepository
 
@@ -43,8 +44,9 @@ _TRANSITIONS: dict[str, frozenset[str]] = {
     FAILED: frozenset(),
 }
 
+# KITE_LIVE is deliberately absent: Kite data must never reach paper or simulated execution.
 _ALLOWED_ORIGINS = frozenset(
-    {"SYNTHETIC_TEST", "RECORDED_MARKET_DATA", "RECORDED_QUOTE_TEST", "KITE_LIVE"}
+    {"SYNTHETIC_TEST", "RECORDED_MARKET_DATA", "RECORDED_QUOTE_TEST"}
 )
 
 
@@ -93,6 +95,8 @@ class ContinuousSession:
     _processed: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
+        if self.expected_origin is not None:
+            refuse_kite_in_simulation(self.expected_origin, context="continuous_paper_session")
         if self.recovery is not None and self.recovery.last_observation_at is not None:
             self.last_observation_at = datetime.fromisoformat(self.recovery.last_observation_at)
 
@@ -343,6 +347,10 @@ class ContinuousSession:
     def _validate_observation(self, observation: MarketObservation) -> None:
         if observation.at.tzinfo is None:
             raise ObservationRejected("observation timestamp must be timezone-aware")
+        try:
+            refuse_kite_in_simulation(observation.origin, context="continuous_paper_session")
+        except KiteDataPolicyViolation as exc:
+            raise ObservationRejected(str(exc)) from None
         if observation.origin not in _ALLOWED_ORIGINS:
             raise ObservationRejected(f"observation origin {observation.origin!r} is not allowed")
         if self.expected_origin is not None and observation.origin != self.expected_origin:

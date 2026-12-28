@@ -17,6 +17,7 @@ from src.desk_ops.live_paper_app_server import LivePaperAppServer
 from src.execution.gates import REAL_EXECUTION_AVAILABLE, order_mutation_enabled
 from src.monitoring.errors import DuplicateCollectorError
 from src.monitoring.lock import SingleInstanceCollectorLock
+from src.operations.log_redaction import install as install_log_redaction
 
 IST = ZoneInfo("Asia/Kolkata")
 DEFAULT_ENGINE_LOCK_REL = Path("logs") / "nifty_paper_engine.lock"
@@ -134,6 +135,7 @@ def read_running_engine_endpoint(
 
 
 def main(argv: list[str] | None = None) -> int:
+    install_log_redaction()
     parser = argparse.ArgumentParser(description="QORVEX Independent PAPER Engine Service")
     parser.add_argument(
         "--project-root",
@@ -147,6 +149,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--bind", "--host", dest="bind", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--lock-path",
+        type=Path,
+        default=None,
+        help="Optional isolated lock path. Production default remains logs/nifty_paper_engine.lock.",
+    )
+    parser.add_argument(
+        "--endpoint-path",
+        type=Path,
+        default=None,
+        help="Optional isolated endpoint path. Production default remains logs/nifty_paper_engine_endpoint.json.",
+    )
     parser.add_argument("--confirm-live-market-data-paper", action="store_true")
     args = parser.parse_args(argv)
 
@@ -174,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
         host=args.bind,
         port=args.port,
         confirm_live_market_data_paper=bool(args.confirm_live_market_data_paper),
+        lock_path=args.lock_path,
+        endpoint_path=args.endpoint_path,
     )
     try:
         url = service.start()

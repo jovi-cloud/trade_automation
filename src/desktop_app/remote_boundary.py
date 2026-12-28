@@ -156,7 +156,8 @@ class RemoteDeskEngineBoundary:
             status, data = self._request_json(
                 "GET",
                 "/api/health",
-                timeout_override=min(self._timeout_seconds, 2.0),
+                # Live read-only account observation can exceed the old 2s probe.
+                timeout_override=min(self._timeout_seconds, 8.0),
             )
             if status != 200 or data.get("status") != "OK":
                 return False, None, f"HTTP {status}: {data.get('message') or 'unhealthy'}"
@@ -218,6 +219,9 @@ class RemoteDeskEngineBoundary:
                 trading_engine_status="DISCONNECTED (engine unreachable)",
                 engine_lifecycle_independent=True,
                 engine_status_source=DATA_SOURCE_UNAVAILABLE,
+                execution_readiness=None,
+                account_observation=None,
+                unified_health=None,
             )
 
         app_state = str(
@@ -266,6 +270,36 @@ class RemoteDeskEngineBoundary:
             todays_trade_count=trades_today,
             todays_pnl=todays_pnl,
             pnl_source=DATA_SOURCE_LIVE,
+            execution_readiness=(
+                dict(self._last_health.get("execution_readiness"))
+                if isinstance(self._last_health, dict) and isinstance(self._last_health.get("execution_readiness"), dict)
+                else None
+            ),
+            account_observation=(
+                dict(self._last_health.get("account_observation"))
+                if isinstance(self._last_health, dict) and isinstance(self._last_health.get("account_observation"), dict)
+                else None
+            ),
+            unified_health=(
+                dict(self._last_health.get("unified_health"))
+                if isinstance(self._last_health, dict) and isinstance(self._last_health.get("unified_health"), dict)
+                else None
+            ),
+            m9_execution=(
+                dict(self._last_health.get("m9_execution"))
+                if isinstance(self._last_health, dict) and isinstance(self._last_health.get("m9_execution"), dict)
+                else None
+            ),
+            m10_readiness=(
+                dict(self._last_health.get("m10_readiness"))
+                if isinstance(self._last_health, dict) and isinstance(self._last_health.get("m10_readiness"), dict)
+                else None
+            ),
+            m11_execution=(
+                dict(self._last_health.get("m11_execution"))
+                if isinstance(self._last_health, dict) and isinstance(self._last_health.get("m11_execution"), dict)
+                else None
+            ),
             **feed_fields,
         )
 
@@ -491,7 +525,7 @@ class RemoteDeskEngineBoundary:
                     symbol=str(data.get("symbol") or "NIFTY"),
                     timeframe=str(data.get("timeframe") or tf),
                     bars=items,
-                    source=str(data.get("source") or "POSTGRES_NIFTY_OPS"),
+                    source=str(data.get("source") or DATA_SOURCE_UNAVAILABLE),
                     bar_source=str(data.get("bar_source") or "UNAVAILABLE"),
                     last_bar_at=str(data.get("last_bar_at") or "NOT AVAILABLE"),
                     age_seconds=data.get("age_seconds"),
@@ -567,6 +601,16 @@ class RemoteDeskEngineBoundary:
                     quality=str(data.get("quality") or "UNAVAILABLE"),
                     history=hist,
                     error=data.get("error"),
+                    regime=str(data.get("regime") or "UNAVAILABLE"),
+                    regime_display=str(data.get("regime_display") or "UNCLEAR"),
+                    session_state=str(data.get("session_state") or "UNKNOWN"),
+                    news_sentiment=str(data.get("news_sentiment") or "UNAVAILABLE"),
+                    market_derived_sentiment=str(data.get("market_derived_sentiment") or "UNAVAILABLE"),
+                    sentiment_source=str(data.get("sentiment_source") or "UNAVAILABLE"),
+                    non_executable=True,
+                    data_quality_status=str(data.get("data_quality_status") or "UNVERIFIED"),
+                    no_trade_reason=str(data.get("no_trade_reason") or data.get("rejection_reason") or ""),
+                    historical_context=str(data.get("historical_context") or "UNAVAILABLE"),
                 )
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
             self._connected = False

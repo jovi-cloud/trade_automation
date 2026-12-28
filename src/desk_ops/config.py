@@ -40,6 +40,8 @@ class DeskConfig:
     risk_profile_id: str | None = None
     risk_profile_approved_at: str | None = None
     issues: list[str] = field(default_factory=list)
+    # True only when loaded from an owner-approved desk_config.json; never defaulted on.
+    owner_approved: bool = False
 
     def __post_init__(self) -> None:
         if self.stop_freshness_seconds is not None and (

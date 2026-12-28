@@ -24,6 +24,8 @@ from typing import Callable
 
 from src.broker_auth import gates
 from src.broker_auth import models as m
+from src.broker_auth.callback import REASON_STATE_MISMATCH, StateBoundCallbackServer, login_url_with_state, new_state
+from src.broker_auth.file_protection import PROTECTED, ProtectionResult, restrict_to_current_user
 from src.broker_auth.protocol import EVENT_RESULT, EVENT_STATE, EVENT_STATUS, ProtocolViolation, encode_event
 
 EXIT_OK = 0
@@ -48,6 +50,7 @@ class HelperContext:
     secrets: tuple[str, ...] = ()
     expected_user_id: str | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc))
+    protect_file: Callable[[Path], ProtectionResult] = field(default=restrict_to_current_user)
 
     def emit(self, event: dict) -> None:
         try:
@@ -62,7 +65,8 @@ class HelperContext:
         self.emit({"event": EVENT_STATE, "state": state, "message": m.STATE_TEXT[state]})
 
     def result(self, code: str, *, message: str | None = None, session: m.SessionStatus | None = None,
-               configured: bool | None = None) -> int:
+               configured: bool | None = None, file_protection: str | None = None,
+               remote_revoked: bool | None = None) -> int:
         ok = code == m.OK
         event = {"event": EVENT_RESULT, "ok": ok, "code": code,
                  "message": message or ("Completed." if ok else "Operation failed."),
@@ -71,31 +75,33 @@ class HelperContext:
             event["session"] = session.to_dict()
         if configured is not None:
             event["configured"] = configured
+        if file_protection is not None:
+            event["file_protection"] = file_protection
+        if remote_revoked is not None:
+            event["remote_revoked"] = remote_revoked
         self.emit(event)
         return EXIT_OK if ok else EXIT_FAILED
 
 
 def _error_code(exc: BaseException) -> str:
-    from src.integrations.kite.errors import (
-        KiteCallbackError, KiteConfigError, KiteNetworkError, KiteProfileError, KiteSessionExpiredError,
-        KiteTokenExchangeError,
-    )
-    if isinstance(exc, KiteConfigError):
+    # Classified by class name so a reloaded src.integrations.kite.errors module cannot defeat isinstance checks.
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    if "KiteConfigError" in names:
         return m.CONFIG_MISSING
-    if isinstance(exc, KiteCallbackError):
+    if "KiteCallbackError" in names:
         text = str(exc)
         if "Could not bind" in text:
             return m.CALLBACK_PORT_IN_USE
         if "Timed out" in text:
             return m.CALLBACK_TIMEOUT
         return m.CANCELLED
-    if isinstance(exc, KiteTokenExchangeError):
+    if "KiteTokenExchangeError" in names:
         return m.TOKEN_EXCHANGE_FAILED
-    if isinstance(exc, KiteNetworkError):
+    if "KiteNetworkError" in names:
         return m.NETWORK_ERROR
-    if isinstance(exc, KiteSessionExpiredError):
+    if "KiteSessionExpiredError" in names:
         return m.SESSION_INVALID
-    if isinstance(exc, KiteProfileError):
+    if "KiteProfileError" in names:
         return m.PROFILE_FAILED
     return m.STORE_ERROR
 
@@ -150,16 +156,20 @@ def cmd_login(ctx: HelperContext, *, timeout_seconds: int, allow_account_change:
         previous_session = None
     previous_user = previous_session.user_id if previous_session is not None else None
     cfg = ctx.config
+    state = new_state()
+    ctx.secrets = ctx.secrets + (state,)
     try:
         server = ctx.callback_server_factory(host=cfg.callback_host, port=cfg.callback_port,
-                                             callback_path=cfg.callback_path)
+                                             callback_path=cfg.callback_path, state=state)
         with server:
-            login_url = ctx.service.get_login_url()
+            login_url = login_url_with_state(ctx.service.get_login_url(), state)
             ctx.state(m.AWAITING_BROWSER)
             ctx.browser_opener(login_url)
             callback = server.wait_for_callback(timeout_seconds=timeout_seconds)
         if callback is None or callback.status != "success" or not callback.request_token:
-            return ctx.result(m.CANCELLED, session=previous, configured=True)
+            message = ("The browser redirect did not carry this login's state; session not stored."
+                       if callback is not None and callback.reason == REASON_STATE_MISMATCH else None)
+            return ctx.result(m.CANCELLED, session=previous, configured=True, message=message)
         ctx.state(m.EXCHANGING)
         session = ctx.service.exchange_request_token(callback.request_token)
         ctx.secrets = ctx.secrets + (session.access_token,)
@@ -182,23 +192,52 @@ def cmd_login(ctx: HelperContext, *, timeout_seconds: int, allow_account_change:
         ctx.token_store.save(session)
     except Exception:
         return ctx.result(m.STORE_ERROR, session=previous, configured=True)
+    protection = ctx.protect_file(ctx.token_store.path)
     stored = m.SessionStatus.from_metadata(user_id=profile.user_id, broker=session.broker or profile.broker,
                                            created_at=session.created_at, api_key_hint=session.api_key_hint,
                                            now=ctx.now())
     stored = replace(stored, verified=True, verified_at=ctx.now().astimezone(m.IST).isoformat(timespec="seconds"))
-    return ctx.result(m.OK, session=stored, configured=True,
-                      message="Connected to Zerodha. Market-data status is reported separately by the collector.")
+    note = "" if protection.status == PROTECTED else (
+        " Warning: the session file could not be restricted to your Windows account; see the recovery guide.")
+    return ctx.result(m.OK, session=stored, configured=True, file_protection=protection.status,
+                      message="Connected to Zerodha. Market-data status is reported separately by the collector."
+                              + note)
+
+
+def _revoke_remote(ctx: HelperContext, session) -> bool:
+    """DELETE /session/token for the stored access token. True only when Zerodha confirms."""
+    if ctx.service is None or ctx.config is None or session is None:
+        return False
+    try:
+        kite = ctx.service._kite_factory(ctx.config.api_key)
+        kite.set_access_token(session.access_token)
+        return bool(kite.invalidate_access_token(session.access_token))
+    except Exception:
+        return False
 
 
 def cmd_disconnect(ctx: HelperContext) -> int:
     ctx.state(m.DISCONNECTING)
     try:
+        session = ctx.token_store.load()
+    except Exception:
+        session = None
+    if session is not None:
+        ctx.secrets = ctx.secrets + (session.access_token,)
+    revoked = _revoke_remote(ctx, session)
+    try:
         ctx.token_store.clear()
     except Exception:
-        return ctx.result(m.STORE_ERROR, configured=ctx.config is not None)
+        return ctx.result(m.STORE_ERROR, configured=ctx.config is not None, remote_revoked=revoked)
+    if session is None:
+        message = "No local Zerodha session was stored; nothing to revoke."
+    elif revoked:
+        message = "Zerodha confirmed the API session was revoked and the local session was removed."
+    else:
+        message = ("Local Zerodha session removed, but Zerodha did not confirm revocation; the API session may stay "
+                   "valid until the next daily expiry. Log out from Kite web to end it now.")
     return ctx.result(m.OK, session=m.SessionStatus(validity=m.SESSION_MISSING), configured=ctx.config is not None,
-                      message="Local Zerodha session removed. The session is not revoked at Zerodha; it ends at "
-                              "the next daily expiry.")
+                      message=message, remote_revoked=revoked)
 
 
 def _expected_user_id(environ) -> str | None:
@@ -230,7 +269,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _build_context(args, emit_line: Callable[[str], None], environ) -> tuple[HelperContext | None, int | None]:
     from src.integrations.kite.auth import KiteAuthService
-    from src.integrations.kite.callback import KiteCallbackServer
     from src.integrations.kite.config import KiteAuthConfig, load_kite_config
     from src.integrations.kite.storage import LocalTokenStore
 
@@ -249,7 +287,7 @@ def _build_context(args, emit_line: Callable[[str], None], environ) -> tuple[Hel
         store = LocalTokenStore(store_path)
         service = KiteAuthService(config, token_store=store,
                                   kite_factory=fx.kite_factory(args.fixture, config.redirect_url))
-        return HelperContext(token_store=store, service=service, callback_server_factory=KiteCallbackServer,
+        return HelperContext(token_store=store, service=service, callback_server_factory=StateBoundCallbackServer,
                              browser_opener=fx.browser_opener(args.fixture, config.redirect_url),
                              emit_line=emit_line, config=config,
                              secrets=(fx.FIXTURE_API_SECRET, fx.FIXTURE_REQUEST_TOKEN),
@@ -268,7 +306,7 @@ def _build_context(args, emit_line: Callable[[str], None], environ) -> tuple[Hel
                              emit_line=emit_line), None
     import webbrowser
     return HelperContext(token_store=store, service=KiteAuthService(config, token_store=store),
-                         callback_server_factory=KiteCallbackServer, browser_opener=webbrowser.open,
+                         callback_server_factory=StateBoundCallbackServer, browser_opener=webbrowser.open,
                          emit_line=emit_line, config=config, secrets=(config.api_secret,),
                          expected_user_id=_expected_user_id(environ)), None
 

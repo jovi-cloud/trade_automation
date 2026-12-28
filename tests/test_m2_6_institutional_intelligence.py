@@ -834,7 +834,8 @@ class IsolationTests(unittest.TestCase):
         original = dict(dummy)
         child, withheld = build_child_env(dummy)
         self.assertEqual(dummy, original)
-        self.assertEqual(set(child) - {"PYTHONDONTWRITEBYTECODE", "QORVEX_ISOLATED_TEST_RUN"}, {"PATH", "HOME"})
+        self.assertEqual(set(child) - {"PYTHONDONTWRITEBYTECODE", "QORVEX_ISOLATED_TEST_RUN", "QT_QPA_PLATFORM"}, {"PATH", "HOME"})
+        self.assertEqual(child.get("QT_QPA_PLATFORM"), "offscreen")
         self.assertEqual(set(withheld), set(dummy) - {"PATH", "HOME"})
         self.assertNotIn("dummy-value-not-a-secret", " ".join(withheld))
 

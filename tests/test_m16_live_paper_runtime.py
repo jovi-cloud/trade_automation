@@ -57,6 +57,11 @@ from tests.test_options_engine import NOW
 
 _FOLDERS: list[tempfile.TemporaryDirectory] = []
 
+KITE_PAPER_RETIRED = (
+    "M3 data compliance: Kite live data may not enter PAPER/simulated execution; "
+    "refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation"
+)
+
 
 def _path() -> Path:
     folder = tempfile.TemporaryDirectory(prefix="m16_live_paper_", ignore_cleanup_errors=True)
@@ -267,6 +272,7 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
         self.assertEqual(payload["execution_mode"], "PAPER")
         self.assertNotIn("access_token", str(payload).lower())
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_06_collector_health_failure_blocks_admission(self):
         live = _live_feed()
         _ingest_full(live)
@@ -298,6 +304,7 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
         self.assertNotEqual(assembly.runtime.state, TRADING)
         assembly.shutdown(crashed=False)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_07_reconciliation_critical_blocks_trading(self):
         live = _live_feed()
         _ingest_full(live)
@@ -324,6 +331,7 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
         self.assertEqual(assembly.runtime.state, MONITOR_ONLY)
         assembly.shutdown(crashed=False)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_08_m13_gate_mandatory_on_assembled_runtime(self):
         live = _live_feed()  # disconnected
         path = _path()
@@ -364,6 +372,7 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
         self.assertEqual(other.symbol, pe.tradingsymbol)
         self.assertNotEqual(matched.symbol, other.symbol)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_10_valid_live_observations_reach_paper_path(self):
         live = _live_feed()
         _ingest_full(live)
@@ -402,6 +411,7 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
         assembly.controller.request_stop()
         assembly.shutdown(crashed=False)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_11_admission_subject_to_deterministic_risk(self):
         live = _live_feed()
         _ingest_full(live)
@@ -431,6 +441,7 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
         self.assertIsNone(assembly.runtime.ledger.open)
         assembly.shutdown(crashed=False)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_12_feed_interruption_blocks_new_admissions(self):
         live = _live_feed()
         _ingest_full(live)
@@ -473,6 +484,7 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
         assessment = KiteOptionsFeed(live).assess(NOW)
         self.assertFalse(assessment.allowed)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_14_15_restart_preserves_open_and_blocks_duplicate(self):
         live = _live_feed()
         _ingest_full(live)
@@ -525,6 +537,7 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
         # FakeTicker.place_order raises if called
         live.restore_subscriptions(ticker)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_17_shutdown_preserves_journal_integrity(self):
         live = _live_feed()
         _ingest_full(live)
@@ -556,49 +569,28 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
         _ = restored.list_trades()
         restored.close()
 
-    def test_18_cli_without_confirm_still_refuses(self):
-        path = _path()
+    def _assert_kite_paper_refused(self, argv, **kwargs):
         buf = io.StringIO()
         with redirect_stdout(buf):
-            code = main(["--continuous", "--kite-live", "--paper-journal", str(path)])
+            code = main(argv, **kwargs)
         text = buf.getvalue()
-        self.assertEqual(code, 3)
-        self.assertIn("confirm_live_market_data_paper=false", text)
-        self.assertIn("live_quotes_reached_paper=false", text)
+        self.assertEqual(code, 2)
+        self.assertIn("status=REJECTED reason=kite_live_data_paper_prohibited", text)
+        self.assertIn("kite=not-loaded", text)
         self.assertIn("orders_placed=0", text)
-        self.assertIn("status=REFUSED", text)
-        self.assertIn("confirm_live_market_data_paper_required", text)
+        return text
+
+    def test_18_cli_without_confirm_still_refuses(self):
+        self._assert_kite_paper_refused(["--continuous", "--kite-live", "--paper-journal", str(_path())])
 
     def test_19_cli_confirm_without_deps_refuses_without_connecting(self):
-        path = _path()
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            code = main(
-                [
-                    "--continuous",
-                    "--kite-live",
-                    "--confirm-live-market-data-paper",
-                    "--paper-journal",
-                    str(path),
-                ]
-            )
-        text = buf.getvalue()
-        self.assertEqual(code, 3)
-        self.assertIn("confirm_live_market_data_paper=true", text)
-        self.assertIn("live_runtime_wired=true", text)
-        self.assertIn("live_websocket_auto_started=false", text)
-        self.assertIn("live_quotes_reached_paper=false", text)
-        # M16.2: plain CLI requires provider factories / operator entry (no secret load).
-        self.assertTrue(
-            ("live_paper_deps_not_injected" in text)
-            or ("live_paper_provider_required" in text)
+        self._assert_kite_paper_refused(
+            ["--continuous", "--kite-live", "--confirm-live-market-data-paper", "--paper-journal", str(_path())]
         )
-        self.assertIn("orders_placed=0", text)
 
-    def test_20_cli_confirm_with_mocked_deps_runs_without_broker(self):
+    def test_20_cli_confirm_with_mocked_deps_is_still_refused(self):
         live = _live_feed()
         _ingest_full(live)
-        path = _path()
         stop, _ = _stop_for(live)
         deps = LivePaperDeps(
             live_feed=live,
@@ -611,27 +603,13 @@ class M16LivePaperRuntimeTests(unittest.TestCase):
             session_end=NOW + timedelta(seconds=2),
             clock_step=timedelta(seconds=1),
         )
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            code = main(
-                [
-                    "--continuous",
-                    "--kite-live",
-                    "--confirm-live-market-data-paper",
-                    "--paper-journal",
-                    str(path),
-                ],
-                config=paper_live_data_config(),
-                live_paper_deps=deps,
-            )
-        text = buf.getvalue()
-        self.assertIn("orders_placed=0", text)
-        self.assertIn("broker_order_apis=not_invoked", text)
-        self.assertIn("execution_mode=PAPER", text)
-        # Mocked live observations may or may not admit; must not claim broker LIVE
-        self.assertNotIn("broker_live_execution=enabled", text)
-        self.assertIn(code, (0, 1, 3))
-
+        path = _path()
+        self._assert_kite_paper_refused(
+            ["--continuous", "--kite-live", "--confirm-live-market-data-paper", "--paper-journal", str(path)],
+            config=paper_live_data_config(),
+            live_paper_deps=deps,
+        )
+        self.assertFalse(path.exists())
 
 if __name__ == "__main__":
     unittest.main()

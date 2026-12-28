@@ -45,6 +45,7 @@ MARK_OUT_OF_ORDER = "MARK_OUT_OF_ORDER"
 EXIT_STOP_PREMIUM = "STOP_PREMIUM"
 EXIT_TARGET_PREMIUM = "TARGET_PREMIUM"
 EXIT_EOD_CUTOFF = "EOD_CUTOFF"
+EXIT_PENDING = "EXIT_PENDING"
 
 DUPLICATE_CANDIDATE = "DUPLICATE_CANDIDATE"
 POSITION_ALREADY_OPEN = "POSITION_ALREADY_OPEN"
@@ -169,9 +170,12 @@ class _JournalView:
 class OptionsPaperService:
     """Lifecycle over a repository. Idempotent for candidates, trades, events and marks."""
 
-    def __init__(self, repository: OptionsPaperRepository | None = None) -> None:
+    def __init__(self, repository: OptionsPaperRepository | None = None, *, exit_executor: Any = None) -> None:
         self.repo: OptionsPaperRepository = repository or InMemoryOptionsPaperRepository()
         self.journal = _JournalView(self.repo)
+        # None: exits close at the mark (direct PAPER). Set by an execution route (OMS PAPER): exits close
+        # only at the price the route's fill returns; an unfilled exit leaves the position OPEN.
+        self.exit_executor = exit_executor
 
     # ---- candidate records -------------------------------------------------
     def record_candidate(self, trace_id: str, record: dict[str, Any]) -> None:
@@ -214,6 +218,7 @@ class OptionsPaperService:
         option_type: str,
         max_stop_age_seconds: int | None,
         risk_snapshot: dict[str, Any] | None = None,
+        execution: dict[str, Any] | None = None,
     ) -> tuple[bool, str, str | None]:
         """Create an open paper position. Returns (admitted, reason_code, trade_id).
 
@@ -269,6 +274,8 @@ class OptionsPaperService:
             if risk_snapshot is not None:
                 # Frozen copy — later config edits must not mutate this object graph.
                 trade["risk_snapshot"] = json.loads(json.dumps(risk_snapshot, default=str))
+            if execution is not None:
+                trade["execution"] = json.loads(json.dumps(execution, default=str))
             # A trade references its candidate row, so the candidate must exist before the trade is written.
             if uow.get_candidate(trace_id) is None:
                 uow.put_candidate(trace_id, {"status": "ADMITTED", "reason_code": None,
@@ -320,17 +327,31 @@ class OptionsPaperService:
 
         pos["last_mark_at"] = at.isoformat()
         if eod_time is not None and at.astimezone(IST).time() >= eod_time:
-            return self._close(pos, value, at, EXIT_EOD_CUTOFF)
+            return self._exit(pos, value, at, EXIT_EOD_CUTOFF)
         if value <= Decimal(pos["stop_premium"]):
-            return self._close(pos, value, at, EXIT_STOP_PREMIUM)
+            return self._exit(pos, value, at, EXIT_STOP_PREMIUM)
         if pos["target_premium"] is not None and value >= Decimal(pos["target_premium"]):
-            return self._close(pos, value, at, EXIT_TARGET_PREMIUM)
+            return self._exit(pos, value, at, EXIT_TARGET_PREMIUM)
         self.repo.append_event(
             f"{trade_id}:MARK:{at.isoformat()}",
             {"event": "MARK", "trace_id": pos["trace_id"], "price": str(value)},
         )
         self.repo.put_trade(trade_id, pos)  # no exit: record the mark, do not invent one
         return None
+
+    def _exit(self, pos: dict[str, Any], price: Decimal, at: datetime, reason: str) -> ExitResult | None:
+        if self.exit_executor is None:
+            return self._close(pos, price, at, reason)
+        fill = self.exit_executor(pos, price, at, reason)
+        if fill is None:
+            trade_id = pos["trade_id"]
+            self.repo.append_event(f"{trade_id}:EXIT_PENDING:{at.isoformat()}",
+                                   {"event": EXIT_PENDING, "trace_id": pos["trace_id"], "exit_reason": reason,
+                                    "price": str(price)})
+            self.repo.put_trade(trade_id, pos)
+            return None
+        pos["exit_execution"] = dict(fill.reference)
+        return self._close(pos, fill.fill_price, at, reason)
 
     def _close(self, pos: dict[str, Any], price: Decimal, at: datetime, reason: str) -> ExitResult | None:
         """Close the trade and record its EXIT event in ONE unit of work.

@@ -411,8 +411,8 @@ def prerequisites_from_mapping(payload: Mapping[str, Any]) -> RealRuntimePrerequ
         if str(key).lower() in forbidden:
             raise RealRuntimeError(f"secret_field_forbidden_in_prerequisites:{key}")
     return RealRuntimePrerequisites(
-        risk_owner_approved=bool(payload.get("risk_owner_approved")),
-        risk_session_confirmed=bool(payload.get("risk_session_confirmed")),
+        risk_owner_approved=payload.get("risk_owner_approved") is True,
+        risk_session_confirmed=payload.get("risk_session_confirmed") is True,
         risk_profile_id=(
             None
             if payload.get("risk_profile_id") is None

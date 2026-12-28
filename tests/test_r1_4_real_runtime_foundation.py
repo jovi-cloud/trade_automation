@@ -243,7 +243,10 @@ class AuthInjectionTests(unittest.TestCase):
         self.assertTrue(provider.session_present())
         self.assertEqual(provider.connection_state(), CONN_SESSION_READY)
         client = provider.client_factory()()
-        self.assertIs(client, tracking)
+        from src.operations.read_only_kite import ReadOnlyKiteClient
+
+        self.assertIsInstance(client, ReadOnlyKiteClient)
+        self.assertIs(object.__getattribute__(client, "_ro_inner"), tracking)
         self.assertEqual(tracking.access_token, "test-token-not-logged")
         # Status must not echo the token.
         status_text = str(provider.connection_state()) + str(provider.token_store_path)

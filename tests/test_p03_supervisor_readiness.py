@@ -373,21 +373,67 @@ class RetryCounterTests(unittest.TestCase):
             RecoveryPolicy(healthy_confirmation_seconds=-1.0)
 
 
-class SupervisorCliFailClosedTests(unittest.TestCase):
-    def test_cli_refuses_without_ops_dsn_before_reading_any_configuration(self):
+class SupervisorCliWithoutDatabaseTests(unittest.TestCase):
+    """M4A: the collector keeps Kite bars in memory only, so the supervisor needs no DSN or DB readiness."""
+
+    def _run_cli(self, environ):
         out = io.StringIO()
-        scrubbed = {k: v for k, v in __import__("os").environ.items() if k != NIFTY_OPS_DSN_ENV}
-        with mock.patch.dict(__import__("os").environ, scrubbed, clear=True), \
-                mock.patch.object(supervisor_cli, "load_kite_config") as load_config, \
-                mock.patch.object(supervisor_cli, "SubprocessCollectorRunner") as runner_cls, \
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(__import__("os").environ, environ, clear=True), \
+                mock.patch.object(supervisor_cli, "load_kite_config",
+                                  return_value=SimpleNamespace(api_key="k", api_secret="s",
+                                                               token_store_path=str(Path(tmp) / "t.json"))), \
+                mock.patch.object(supervisor_cli, "LocalTokenStore"), \
+                mock.patch.object(supervisor_cli, "KiteAuthService"), \
+                mock.patch.object(supervisor_cli, "NseMarketCalendar"), \
+                mock.patch.object(supervisor_cli, "ResilientCollectorRecoverySupervisor") as sup_cls, \
+                mock.patch.object(psycopg, "connect", side_effect=AssertionError("no database connection allowed")), \
                 contextlib.redirect_stdout(out):
-            with tempfile.TemporaryDirectory() as tmp:
-                rc = supervisor_cli.main(["--lock-path", str(Path(tmp) / "sup.lock")])
-        self.assertEqual(rc, supervisor_cli.EXIT_NOT_READY)
-        self.assertIn(REASON_MISSING_OPS_DSN, out.getvalue())
-        self.assertIn(NIFTY_OPS_DSN_ENV, out.getvalue())
-        load_config.assert_not_called()
-        runner_cls.assert_not_called()
+            rc = supervisor_cli.main([
+                "--lock-path", str(Path(tmp) / "sup.lock"),
+                "--status-log-path", str(Path(tmp) / "status.jsonl"),
+                "--alert-log-path", str(Path(tmp) / "alerts.jsonl"),
+                "--state-path", str(Path(tmp) / "state.json"),
+            ])
+        return rc, out.getvalue(), sup_cls
+
+    def test_cli_starts_supervision_without_ops_dsn_and_without_db_readiness(self):
+        scrubbed = {k: v for k, v in __import__("os").environ.items()
+                    if k not in (NIFTY_OPS_DSN_ENV, "DATABASE_URL")}
+        rc, text, sup_cls = self._run_cli(scrubbed)
+        self.assertEqual(rc, supervisor_cli.EXIT_OK)
+        self.assertNotIn(REASON_MISSING_OPS_DSN, text)
+        sup_cls.assert_called_once()
+        kwargs = sup_cls.call_args.kwargs
+        self.assertIsNone(kwargs["readiness"])
+        self.assertIsNone(kwargs["monitor"]._db_probe)
+        sup_cls.return_value.run_forever.assert_called_once()
+        cmd = kwargs["runner"].build_command()
+        self.assertNotIn("--persist", cmd)
+        self.assertIn("--reconcile", cmd)
+
+    def test_dsn_in_supervisor_env_is_never_used_or_passed_to_the_collector(self):
+        env = dict(__import__("os").environ)
+        env[NIFTY_OPS_DSN_ENV] = "dbname=nifty_market_ops host=127.0.0.1 user=nifty_collector"
+        rc, text, sup_cls = self._run_cli(env)
+        self.assertEqual(rc, supervisor_cli.EXIT_OK)
+        self.assertNotIn("dbname=", text)
+        runner = sup_cls.call_args.kwargs["runner"]
+        self.assertNotIn("--persist", runner.build_command())
+        with mock.patch.dict(__import__("os").environ, env, clear=True):
+            from src.monitoring.recovery import collector_child_env
+
+            self.assertNotIn(NIFTY_OPS_DSN_ENV, collector_child_env())
+
+    def test_cli_has_no_database_or_persistence_options(self):
+        import ast
+        source = Path(supervisor_cli.__file__).read_text(encoding="utf-8")
+        imported = {node.module for node in ast.walk(ast.parse(source))
+                    if isinstance(node, ast.ImportFrom) and node.module}
+        self.assertNotIn("src.monitoring.nifty_ops_connection", imported)
+        self.assertNotIn("src.monitoring.supervisor_readiness", imported)
+        for flag in ("--db-probe-timeout-seconds", "--persist", "--dsn"):
+            self.assertNotIn(flag, source)
 
     def test_cli_module_no_longer_imports_the_database_connection(self):
         import ast

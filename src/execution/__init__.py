@@ -1,6 +1,7 @@
 """Execution foundation (R1.1–R1.7): authorisation, port, ledger, broker read, validation.
 
-PAPER remains the only live pathway. REAL Kite order mutation APIs are not invoked.
+REAL Kite order mutation APIs are not invoked. Paper-coupled modules (paper_adapter,
+integration) are loaded lazily and are not part of the production market-data path.
 R1.7 adds readiness assessment, session evidence and approval-gated live checklist.
 """
 
@@ -36,11 +37,6 @@ from src.execution.gates import (
     real_execution_refused_reason,
 )
 from src.execution.gateway import AdmissionBlocked, ExecutionGateway, ExecutionGatewayError
-from src.execution.integration import (
-    GatewayAdmissionResult,
-    PipelineExecutionRoute,
-    admit_via_execution_gateway,
-)
 from src.execution.kite_read_provider import (
     CONN_MISSING_SESSION,
     CONN_SESSION_READY,
@@ -64,7 +60,6 @@ from src.execution.ledger import (
 )
 from src.execution.mock_broker_read import MockBrokerReadClient
 from src.execution.mock_kite import MockBrokerEvent, MockKiteAdapter, MockKiteError
-from src.execution.paper_adapter import PaperExecutionAdapter, PaperSubmitContext
 from src.execution.port import BrokerSubmitResult, ExecutionPort
 from src.execution.collector_liveness import (
     CollectorLivenessProbe,
@@ -141,6 +136,28 @@ from src.execution.reconciliation_schedule import (
     run_reconciliation_cycle,
     should_run_reconciliation,
 )
+
+# Paper-coupled symbols load on first access, so importing src.execution (for example the
+# safety gates) never imports the paper ledger.
+_LAZY_PAPER_COUPLED = {
+    "PaperExecutionAdapter": "src.execution.paper_adapter",
+    "PaperSubmitContext": "src.execution.paper_adapter",
+    "GatewayAdmissionResult": "src.execution.integration",
+    "PipelineExecutionRoute": "src.execution.integration",
+    "admit_via_execution_gateway": "src.execution.integration",
+}
+
+
+def __getattr__(name):
+    module_name = _LAZY_PAPER_COUPLED.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib
+
+    value = getattr(importlib.import_module(module_name), name)
+    globals()[name] = value
+    return value
+
 
 __all__ = [
     "BROKER_ORDER_CANCELLED",

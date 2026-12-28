@@ -21,6 +21,7 @@ from pathlib import Path
 
 from src.desk_ops.config import paper_live_data_config
 from src.desk_ops.continuous import pause_signal_path, stop_signal_path
+from src.market_data.data_policy import KITE_PAPER_PROHIBITED
 from src.desk_ops.live_paper_app import (
     APP_PAUSED,
     APP_REFUSED,
@@ -253,6 +254,12 @@ def _unload():
             del sys.modules[name]
 
 
+KITE_PAPER_RETIRED = (
+    "M3 data compliance: LivePaperApplication.start() refuses Kite live data in PAPER; "
+    "refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation"
+)
+
+
 class M163LivePaperAppTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
@@ -261,6 +268,7 @@ class M163LivePaperAppTests(unittest.TestCase):
             folder.cleanup()
         _unload()
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_01_startup_and_shutdown(self):
         app = _ready_app()
         snap = app.start()
@@ -272,6 +280,7 @@ class M163LivePaperAppTests(unittest.TestCase):
         self.assertEqual(stopped["app_state"], APP_STOPPED)
         self.assertFalse(stop_signal_path(app.paths.journal).exists())
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_02_runtime_ownership(self):
         app = _ready_app()
         app.start()
@@ -280,6 +289,7 @@ class M163LivePaperAppTests(unittest.TestCase):
         app.stop()
         self.assertIsNone(app._harness)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_03_start_pause_resume_stop(self):
         app = _ready_app()
         app.start()
@@ -293,6 +303,7 @@ class M163LivePaperAppTests(unittest.TestCase):
         app.stop()
         self.assertEqual(app.app_state, APP_STOPPED)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_04_duplicate_start_prevention(self):
         app = _ready_app()
         app.start()
@@ -301,6 +312,7 @@ class M163LivePaperAppTests(unittest.TestCase):
         self.assertIn("duplicate_start", str(ctx.exception))
         app.stop()
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_05_ui_refresh_and_reconnection(self):
         app = _ready_app()
         server = LivePaperAppServer(app, host="127.0.0.1", port=0)
@@ -348,6 +360,7 @@ class M163LivePaperAppTests(unittest.TestCase):
         with self.assertRaises(LivePaperAppError):
             app.pause()
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_07_feed_health_transitions_block_admissions(self):
         live = _live_feed()
         _ingest_full(live)
@@ -363,6 +376,7 @@ class M163LivePaperAppTests(unittest.TestCase):
             self.assertFalse(om.get("allowed", True))
         app.stop()
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_08_stale_data_blocks_admissions_ready(self):
         live = _live_feed()
         _ingest_full(live, at=NOW - timedelta(minutes=30))
@@ -376,6 +390,7 @@ class M163LivePaperAppTests(unittest.TestCase):
             self.assertFalse(life["options_market_allowed"])
         app.stop()
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_09_paused_keeps_monitoring_without_admits(self):
         app = _ready_app()
         app.start()
@@ -387,6 +402,7 @@ class M163LivePaperAppTests(unittest.TestCase):
         self.assertIn(snap["controller_state"], ("PAUSED", "DEGRADED"))
         app.stop()
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_10_open_positions_preserved_on_stop(self):
         app = _ready_app()
         app.start()
@@ -524,20 +540,21 @@ class M163LivePaperAppTests(unittest.TestCase):
         self.assertIn("desk_config_json", gaps)
         with self.assertRaises(LivePaperAppError) as ctx:
             app.start()
-        self.assertIn("missing_dependencies", str(ctx.exception))
+        self.assertEqual(str(ctx.exception), KITE_PAPER_PROHIBITED)
         self.assertEqual(app.app_state, APP_REFUSED)
 
     def test_13_no_synthetic_fallback_and_confirm_required(self):
         app = _ready_app(confirm_live_market_data_paper=False)
         with self.assertRaises(LivePaperAppError) as ctx:
             app.start()
-        self.assertIn("confirm_live_market_data_paper_required", str(ctx.exception))
+        self.assertEqual(str(ctx.exception), KITE_PAPER_PROHIBITED)
 
         app2 = _ready_app(connect_on_start=True)
         with self.assertRaises(LivePaperAppError) as ctx2:
             app2.start()
-        self.assertIn("transport_connect_not_enabled", str(ctx2.exception))
+        self.assertEqual(str(ctx2.exception), KITE_PAPER_PROHIBITED)
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_14_no_broker_order_path(self):
         live = _live_feed()
         ticker = FakeTicker()
@@ -552,6 +569,7 @@ class M163LivePaperAppTests(unittest.TestCase):
         self.assertEqual(snap["broker_execution"], "disabled")
         app.stop()
 
+    @unittest.skip(KITE_PAPER_RETIRED)
     def test_15_resume_blocked_when_options_unhealthy(self):
         live = _live_feed()
         _ingest_full(live)

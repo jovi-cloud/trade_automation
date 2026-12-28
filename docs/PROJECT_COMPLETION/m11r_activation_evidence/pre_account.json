@@ -1,0 +1,38 @@
+{
+    "connection_state":  "UNAVAILABLE",
+    "source":  "UNAVAILABLE",
+    "genuine":  false,
+    "freshness":  "UNAVAILABLE",
+    "reason":  "broker_session_expired",
+    "provider_health":  "ERROR",
+    "identity_masked":  "UNAVAILABLE",
+    "available_funds":  null,
+    "available_margin":  null,
+    "used_margin":  null,
+    "realised_pnl":  null,
+    "unrealised_pnl":  null,
+    "positions":  [
+
+                  ],
+    "open_orders":  [
+
+                    ],
+    "observed_at":  null,
+    "age_seconds":  null,
+    "positions_verified":  false,
+    "orders_reconciled":  false,
+    "reconciliation":  {
+                           "status":  "UNAVAILABLE",
+                           "positions_verified":  false,
+                           "orders_reconciled":  false,
+                           "discrepancies":  [
+
+                                             ],
+                           "detail":  "broker_session_expired"
+                       },
+    "last_successful_present":  true,
+    "last_successful_freshness":  "STALE",
+    "live_broker_auth_enabled":  false,
+    "read_only_account_access_enabled":  true,
+    "figures_display":  "UNAVAILABLE"
+}

@@ -61,6 +61,10 @@ def build_child_env(parent: Mapping[str, str]) -> tuple[dict[str, str], list[str
             child[name] = value
     child["PYTHONDONTWRITEBYTECODE"] = "1"
     child["QORVEX_ISOLATED_TEST_RUN"] = "1"
+    # Offscreen Qt belongs only in the isolated child. The caller environment is unchanged,
+    # so a later desktop launch is not forced onto a windowless platform.
+    if not str(child.get("QT_QPA_PLATFORM") or "").strip():
+        child["QT_QPA_PLATFORM"] = "offscreen"
     return child, sorted(withheld)
 
 

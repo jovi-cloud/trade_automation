@@ -1,9 +1,11 @@
-"""Authoritative read-only reader for persisted NIFTY completed candles in PostgreSQL.
+"""Authoritative read-only reader for completed NIFTY candles used by live analysis.
 
-Queries ``nifty_market_ops.market_bars`` via ``PostgresMarketDataRepository`` and
-``connect_nifty_ops`` (NIFTY_OPS_DSN only). Never fabricates candles, never persists
-or returns incomplete (is_complete=False) forming candles, and never falls back to
-template JSON files.
+By default bars come from the collector's in-memory ``TransientBarStore`` over its loopback
+endpoint (``src.market_data.transient_bars_server``); Kite candles are never read from or
+written to PostgreSQL in production. An explicitly injected ``connect_fn`` keeps the
+repository path for tests and owner-run inspection only. Never fabricates candles, never
+returns incomplete (is_complete=False) forming candles, and never falls back to template
+JSON files.
 """
 
 from __future__ import annotations
@@ -15,14 +17,12 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from src.database.bars import PostgresMarketDataRepository
+from src.market_data.data_policy import TRANSIENT_SOURCE_LABEL
 from src.market_data.models import MarketBar
-from src.monitoring.nifty_ops_connection import (
-    NiftyOpsTargetError,
-    connect_nifty_ops,
-    require_nifty_ops_dsn,
-)
+from src.market_data.transient_bars_server import TransientBarsUnavailable, fetch_transient_bars
 
 IST = ZoneInfo("Asia/Kolkata")
+INJECTED_REPOSITORY_SOURCE = "POSTGRES_NIFTY_OPS"
 DEFAULT_NIFTY_SYMBOL = "NIFTY"
 SUPPORTED_TIMEFRAMES = ("1m", "5m")
 FRESHNESS_THRESHOLDS_SECONDS: dict[str, float] = {
@@ -83,12 +83,14 @@ def read_ops_completed_bars(
     before: datetime | None = None,
     connect_fn: Callable[[], Any] | None = None,
     environ: Mapping[str, str] | None = None,
+    fetch_fn: Callable[..., Sequence[MarketBar]] | None = None,
 ) -> LiveBarsResult:
-    """Read completed ``1m`` or ``5m`` NIFTY candles from ``nifty_market_ops``.
+    """Read completed ``1m`` or ``5m`` NIFTY candles.
 
     Returns chronological ``MarketBar`` items with ``is_complete=True`` and
-    ``Asia/Kolkata`` timestamps.
+    ``Asia/Kolkata`` timestamps. ``environ`` is accepted for signature compatibility.
     """
+    del environ
     tf = str(timeframe or "1m").strip()
     now_ist = (now or datetime.now(IST)).astimezone(IST)
     if tf not in SUPPORTED_TIMEFRAMES:
@@ -104,36 +106,7 @@ def read_ops_completed_bars(
             error=f"Unsupported timeframe: {tf}",
         )
 
-    if connect_fn is None:
-        try:
-            require_nifty_ops_dsn(environ)
-        except NiftyOpsTargetError as exc:
-            return LiveBarsResult(
-                symbol=symbol,
-                timeframe=tf,
-                bars=(),
-                source="UNAVAILABLE",
-                bar_source="UNAVAILABLE",
-                last_bar_at=None,
-                age_seconds=None,
-                freshness="UNAVAILABLE",
-                error=str(exc),
-            )
-
-    conn = None
-    try:
-        conn = (
-            connect_fn()
-            if connect_fn is not None
-            else connect_nifty_ops(environ=environ, autocommit=True)
-        )
-        repo = PostgresMarketDataRepository(conn)
-        anchor_ist = before.astimezone(IST) if before is not None else now_ist
-        effective_days = max(14 if before is not None else 1, int(lookback_days))
-        start_ist = anchor_ist - timedelta(days=effective_days)
-        end_ist = anchor_ist if before is not None else (now_ist + timedelta(minutes=1))
-        raw_bars = repo.get_historical_bars(symbol, tf, start_ist, end_ist)
-    except Exception as exc:  # noqa: BLE001 - surface DB error honestly without crashing UI
+    def _unavailable(error: str) -> LiveBarsResult:
         return LiveBarsResult(
             symbol=symbol,
             timeframe=tf,
@@ -143,14 +116,38 @@ def read_ops_completed_bars(
             last_bar_at=None,
             age_seconds=None,
             freshness="UNAVAILABLE",
-            error=f"{type(exc).__name__}: {exc}",
+            error=error,
         )
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:  # noqa: BLE001
-                pass
+
+    if connect_fn is None:
+        source_label = TRANSIENT_SOURCE_LABEL
+        try:
+            raw_bars = (fetch_fn or fetch_transient_bars)(
+                symbol=symbol, timeframe=tf, limit=max(0, int(limit)), before=before
+            )
+        except TransientBarsUnavailable as exc:
+            return _unavailable(f"Live NIFTY bars unavailable (collector in-memory store not reachable): {exc}")
+        except Exception as exc:  # noqa: BLE001 - surface honestly without crashing UI
+            return _unavailable(f"{type(exc).__name__}: {exc}")
+    else:
+        source_label = INJECTED_REPOSITORY_SOURCE
+        conn = None
+        try:
+            conn = connect_fn()
+            repo = PostgresMarketDataRepository(conn)
+            anchor_ist = before.astimezone(IST) if before is not None else now_ist
+            effective_days = max(14 if before is not None else 1, int(lookback_days))
+            start_ist = anchor_ist - timedelta(days=effective_days)
+            end_ist = anchor_ist if before is not None else (now_ist + timedelta(minutes=1))
+            raw_bars = repo.get_historical_bars(symbol, tf, start_ist, end_ist)
+        except Exception as exc:  # noqa: BLE001 - surface DB error honestly without crashing UI
+            return _unavailable(f"{type(exc).__name__}: {exc}")
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
 
     before_ist = before.astimezone(IST) if before is not None else None
     completed = [
@@ -168,12 +165,12 @@ def read_ops_completed_bars(
             symbol=symbol,
             timeframe=tf,
             bars=(),
-            source="POSTGRES_NIFTY_OPS",
+            source=source_label,
             bar_source="UNAVAILABLE",
             last_bar_at=None,
             age_seconds=None,
             freshness="UNAVAILABLE",
-            error=f"No completed {tf} bars persisted for {symbol}.",
+            error=f"No completed {tf} bars available for {symbol}.",
         )
 
     last_bar = completed[-1]
@@ -186,7 +183,7 @@ def read_ops_completed_bars(
         symbol=symbol,
         timeframe=tf,
         bars=tuple(completed),
-        source="POSTGRES_NIFTY_OPS",
+        source=source_label,
         bar_source=str(last_bar.source or "UNKNOWN"),
         last_bar_at=last_bar.timestamp,
         age_seconds=age_s,

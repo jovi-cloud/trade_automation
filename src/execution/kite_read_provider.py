@@ -165,7 +165,9 @@ class AuthenticatedKiteClientProvider:
                 raise KiteReadDependencyError(
                     f"{CONN_FACTORY_ERROR}:{type(error).__name__}"
                 ) from error
-            return kite
+            from src.operations.read_only_kite import read_only
+
+            return read_only(kite)
 
         return _factory
 

@@ -1,7 +1,13 @@
-"""Dedicated long-running CLI for the Stage L3 NIFTY 50 live WebSocket collector."""
+"""Dedicated long-running CLI for the Stage L3 NIFTY 50 live WebSocket collector.
+
+Completed candles (and, with --reconcile, Kite historical gap fills) are held only in a
+bounded in-memory TransientBarStore and served read-only on a loopback port. Nothing is
+written to PostgreSQL, and status records never contain prices.
+"""
 
 import argparse
 import json
+import os
 from pathlib import Path
 import signal
 import time
@@ -26,18 +32,32 @@ from src.integrations.kite.reconciler import (
 from src.integrations.kite.redact import redact_text, safe_error_text
 from src.integrations.kite.storage import LocalTokenStore
 from src.market_data.calendar import DEFAULT_CALENDAR_PATH, NseMarketCalendar
+from src.market_data.data_policy import strip_market_prices
 from src.market_data.errors import MarketDataError
 from src.market_data.session import IST
+from src.market_data.transient_bars_server import DEFAULT_PORT as DEFAULT_SERVE_BARS_PORT
+from src.market_data.transient_bars_server import TransientBarsServer, default_token_file
+from src.market_data.transient_store import TransientBarStore
+
+PERSIST_REFUSED_MESSAGE = (
+    "--persist is refused: permanent storage of Kite market data is prohibited; "
+    "completed candles are kept in memory only"
+)
+# Set by scripts/run_isolated_tests.py and inherited by any child process. Under it the real
+# collector never starts, so a test can never reach Zerodha or read the stored session.
+ISOLATED_TEST_RUN_ENV = "QORVEX_ISOLATED_TEST_RUN"
+ISOLATED_REFUSED_MESSAGE = "real Kite collector refused inside an isolated test run"
+_REAL_COLLECTOR_CLASS = NiftyLiveCollector
 
 
 def _append_status_jsonl(path_str, event_type, summary, *, secrets=()):
-    """Append one redacted JSONL status record without terminating the collector."""
+    """Append one redacted, price-free JSONL status record without terminating the collector."""
     if not path_str:
         return
     try:
         target = Path(path_str)
         target.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps({"event": event_type, "status": summary}, default=str)
+        payload = json.dumps({"event": event_type, "status": strip_market_prices(summary)}, default=str)
         safe_line = redact_text(payload, secrets=secrets)
         with target.open("a", encoding="utf-8") as handle:
             handle.write(safe_line + "\n")
@@ -237,12 +257,18 @@ def main(argv=None):
     parser.add_argument(
         "--persist",
         action="store_true",
-        help="Persist completed 1m and 5m NIFTY candles to PostgreSQL.",
+        help="Refused. Permanent storage of Kite market data is prohibited.",
     )
     parser.add_argument(
         "--reconcile",
         action="store_true",
-        help="Run startup and reconnect-triggered historical NIFTY gap reconciliation.",
+        help="Fill gaps in the in-memory bar store from Kite historical data (never persisted).",
+    )
+    parser.add_argument(
+        "--serve-bars-port",
+        type=int,
+        default=DEFAULT_SERVE_BARS_PORT,
+        help="Loopback port serving in-memory completed bars read-only (default: 8766; 0 disables).",
     )
     parser.add_argument(
         "--reconcile-sweep-seconds",
@@ -264,47 +290,33 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
+    if args.persist:
+        print(f"[NIFTY-LIVE] Startup failed: {PERSIST_REFUSED_MESSAGE}", flush=True)
+        return EXIT_STARTUP_OR_AUTH_FAILED
+    if os.environ.get(ISOLATED_TEST_RUN_ENV) == "1" and NiftyLiveCollector is _REAL_COLLECTOR_CLASS:
+        print(f"[NIFTY-LIVE] Startup failed: {ISOLATED_REFUSED_MESSAGE}", flush=True)
+        return EXIT_STARTUP_OR_AUTH_FAILED
+
+    bar_store = TransientBarStore()
+    bars_server = None
     try:
-        ops_connect = None
-        if args.persist or args.reconcile:
-            from src.monitoring.nifty_ops_connection import (
-                NIFTY_OPS_DSN_ENV,
-                NiftyOpsTargetError,
-                nifty_ops_connect_factory,
-                require_nifty_ops_dsn,
-            )
-
-            try:
-                require_nifty_ops_dsn()
-            except NiftyOpsTargetError:
-                print(
-                    f"[NIFTY-LIVE] Startup failed: {NIFTY_OPS_DSN_ENV} is not set; "
-                    "refusing DB_* fallback",
-                    flush=True,
-                )
-                return 1
-            # Transactional writes require autocommit=False (repository does not commit).
-            ops_connect = nifty_ops_connect_factory(autocommit=False)
-
         config = load_kite_config()
         secrets = tuple(s for s in (config.api_key, config.api_secret) if s)
         calendar = load_runtime_calendar(args.calendar_path)
         monitor = LiveFeedHealthMonitor(
             stale_after=timedelta(seconds=args.stale_seconds)
         )
-        persistence_worker = (
-            LiveCandlePersistenceWorker(
-                connect=ops_connect,
-                secrets=secrets,
-                on_status=lambda msg: print(f"[NIFTY-LIVE] {msg}", flush=True),
-            )
-            if args.persist
-            else None
+        persistence_worker = LiveCandlePersistenceWorker(
+            connect=bar_store.connect,
+            repository_factory=bar_store.repository_factory,
+            secrets=secrets,
+            on_status=lambda msg: print(f"[NIFTY-LIVE] {msg}", flush=True),
         )
         reconciler = (
             NiftyHistoricalReconciler(
                 KiteMarketDataProvider(config),
-                connect=ops_connect,
+                connect=bar_store.connect,
+                repository_factory=bar_store.repository_factory,
                 sweep_interval_seconds=args.reconcile_sweep_seconds,
                 calendar=calendar,
                 secrets=secrets,
@@ -333,6 +345,14 @@ def main(argv=None):
             if reconciler is not None
             else None
         )
+        if args.serve_bars_port and args.serve_bars_port > 0:
+            bars_server = TransientBarsServer(
+                bar_store,
+                port=args.serve_bars_port,
+                status_provider=lambda: strip_market_prices(collector.status_summary()),
+                token_file=default_token_file(),
+            )
+            bars_server.start()
     except (KiteAuthError, MarketDataError, OSError, ValueError) as error:
         print(f"[NIFTY-LIVE] Startup failed: {error}", flush=True)
         return 1
@@ -362,7 +382,7 @@ def main(argv=None):
             ):
                 break
             if (now_mono - last_status) >= args.status_interval_seconds:
-                summary = collector.status_summary()
+                summary = strip_market_prices(collector.status_summary())
                 session_info = calendar.get_session(datetime.now(IST).date())
                 summary["calendar_configured"] = True
                 summary["calendar_path"] = str(args.calendar_path)
@@ -396,7 +416,9 @@ def main(argv=None):
             reconnect_exhausted=bool(getattr(collector, "noreconnect_triggered", False)),
             unprocessed_ticks=int(getattr(collector, "unprocessed_ticks_at_shutdown", 0) or 0),
         )
-        final_summary = collector.status_summary()
+        if bars_server is not None:
+            bars_server.stop()
+        final_summary = strip_market_prices(collector.status_summary())
         session_info = calendar.get_session(datetime.now(IST).date())
         final_summary["calendar_configured"] = True
         final_summary["calendar_path"] = str(args.calendar_path)

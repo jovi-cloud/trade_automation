@@ -14,6 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from src.desk_ops.live_paper_app import LivePaperAppError, LivePaperAppPaths, LivePaperApplication
+from src.market_data.data_policy import KITE_PAPER_PROHIBITED
 from src.desk_ops.owner_inputs import (
     OwnerInputError,
     load_active_risk_profile,
@@ -122,7 +123,7 @@ class ConfirmationAndStartTests(unittest.TestCase):
             # JSON is approved, but confirmation step not done.
             with self.assertRaises(LivePaperAppError) as ctx:
                 app.start()
-            self.assertIn("risk_profile_confirmation_required", str(ctx.exception))
+            self.assertEqual(str(ctx.exception), KITE_PAPER_PROHIBITED)
 
     def test_confirmation_cannot_be_reused_after_profile_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -142,7 +143,7 @@ class ConfirmationAndStartTests(unittest.TestCase):
             self.assertIsNone(app._confirmed_risk_fingerprint)
             with self.assertRaises(LivePaperAppError) as ctx:
                 app.start()
-            self.assertIn("risk_profile_confirmation_required", str(ctx.exception))
+            self.assertEqual(str(ctx.exception), KITE_PAPER_PROHIBITED)
 
 
 class ImmutableSnapshotTests(unittest.TestCase):
@@ -337,6 +338,8 @@ class AppRiskApiTests(unittest.TestCase):
             confirmed = app.confirm_risk_profile()
             self.assertTrue(confirmed["confirmation"]["confirmed"])
 
+    @unittest.skip("M3 data compliance: a Kite-data PAPER session can no longer reach RUNNING; "
+                   "start refusal covered by tests/test_m3_kite_data_compliance.py")
     def test_save_refused_while_running_requires_pause(self):
         # Use factories path so start can proceed without production deps / confirmation.
         from tests.test_m16_3_live_paper_app import _ready_app

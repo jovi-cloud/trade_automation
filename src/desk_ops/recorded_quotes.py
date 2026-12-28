@@ -22,6 +22,7 @@ from src.desk_ops.replay import (
     MarketObservation,
     PollResult,
 )
+from src.market_data.data_policy import is_kite_origin, is_kite_source, refuse_kite_in_simulation
 
 RECORDED_QUOTE_FIXTURE = Path(__file__).with_name("fixtures") / "recorded_quote_schema.csv"
 ORIGIN_RECORDED = "RECORDED_MARKET_DATA"
@@ -150,6 +151,8 @@ class RecordedQuoteSource:
 
 def _observation_from_csv(row: dict[str, str | None], index: int) -> MarketObservation:
     origin = _required(row, "origin", index)
+    if is_kite_origin(origin) or is_kite_source(origin):
+        refuse_kite_in_simulation(origin, context="recorded_quotes")
     if origin == "SYNTHETIC_TEST":
         raise ValueError(f"row {index} is a synthetic fixture and cannot be loaded as recorded quotes")
     if origin not in _ALLOWED_ORIGINS:

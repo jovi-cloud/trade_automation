@@ -22,6 +22,7 @@ from src.desk_ops.options_feed_session import OptionsFeedSession
 from src.desk_ops.replay import ReplayClock
 from src.desk_ops.runtime import DeskRuntime
 from src.integrations.kite.option_quotes import ORIGIN_KITE_LIVE
+from src.market_data.data_policy import KITE_DATA_IN_SIMULATION_ENABLED, KITE_PAPER_PROHIBITED
 from src.market_data.models import MarketBar
 from src.options_paper.service import ManualStop, OptionsPaperService, TargetInput
 from src.options_paper.sqlite_repository import PaperRecovery, SqliteOptionsPaperRepository
@@ -169,7 +170,11 @@ def assemble_live_continuous_paper(
     """Wire DeskRuntime + ContinuousSession for live-data PAPER.
 
     Does not connect transport. Does not read secrets. Does not place orders.
+
+    Refused unconditionally: Kite live data must not be used for paper or simulated trading.
     """
+    if not KITE_DATA_IN_SIMULATION_ENABLED:
+        raise LivePaperAssemblyError(KITE_PAPER_PROHIBITED)
     validate_paper_live_config(config)
     if deps.live_feed is None:
         raise LivePaperAssemblyError("live options feed is required")

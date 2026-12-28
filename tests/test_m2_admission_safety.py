@@ -549,6 +549,10 @@ class SupervisorEngineAgreementTests(unittest.TestCase):
         self.assertEqual(decision.feed_state, fa.FEED_RECONCILING)
 
 
+@unittest.skip(
+    "M3 data compliance: LivePaperApplication.start() refuses Kite live data in PAPER; feed-gate admission "
+    "semantics remain covered by RuntimeFeedGateTests and the refusal by tests/test_m3_kite_data_compliance.py"
+)
 class LivePaperAppTests(unittest.TestCase):
     def _app(self, feed, reconciliation=None):
         from src.desk_ops.config import paper_live_data_config

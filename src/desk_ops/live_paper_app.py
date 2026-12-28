@@ -64,6 +64,7 @@ from src.desk_ops.risk_profile import (
     validate_profile_dict,
 )
 from src.desk_ops.paper_lifecycle import lifecycle_snapshot
+from src.market_data.data_policy import KITE_DATA_IN_SIMULATION_ENABLED, KITE_PAPER_PROHIBITED
 from src.options_paper.sqlite_repository import SqliteOptionsPaperRepository
 
 APP_IDLE = "IDLE"
@@ -367,6 +368,12 @@ class LivePaperApplication:
         with self._lock:
             if self._app_state in (APP_RUNNING, APP_PAUSED, APP_STOPPING):
                 raise LivePaperAppError("duplicate_start_refused: application already active")
+            # Kite live data must not be used for paper trading; the confirm flag cannot override this.
+            if not KITE_DATA_IN_SIMULATION_ENABLED:
+                self._app_state = APP_REFUSED
+                self._reason = KITE_PAPER_PROHIBITED
+                self._note("startup_refused", self._reason)
+                raise LivePaperAppError(self._reason)
             if not self.confirm_live_market_data_paper:
                 self._app_state = APP_REFUSED
                 self._reason = "confirm_live_market_data_paper_required"

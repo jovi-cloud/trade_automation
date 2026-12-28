@@ -34,6 +34,12 @@ logs/
 *.sqlite
 *.sqlite3
 *.db
+*-wal
+*-shm
+*-journal
+
+# Licensed third-party market data (redistribution not permitted)
+research/**/*.csv
 
 # Generated runtime reports and output
 reports/

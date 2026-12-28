@@ -2,6 +2,9 @@
 
 Imports leaf Kite market-data modules only. Does not place orders, open PostgreSQL,
 or print secrets. Origin is always KITE_LIVE.
+
+Construction is refused under the Kite data policy: Kite live data must not be used for
+paper or simulated trading. The class is retained only so existing imports resolve.
 """
 
 from __future__ import annotations
@@ -18,12 +21,14 @@ from src.desk_ops.replay import (
 )
 from src.integrations.kite.option_quotes import ORIGIN_KITE_LIVE
 from src.integrations.kite.options_live_feed import FEED_CONNECTED, OptionsLiveFeed
+from src.market_data.data_policy import refuse_kite_in_simulation
 
 
 class KiteLiveObservationSource:
     """Poll validated live option observations for the continuous PAPER controller."""
 
     def __init__(self, feed: OptionsLiveFeed, *, open_symbol_provider=None) -> None:
+        refuse_kite_in_simulation(ORIGIN_KITE_LIVE, context="KiteLiveObservationSource")
         self.feed = feed
         # When set, mark path requests the open PAPER contract only (M14).
         self._open_symbol_provider = open_symbol_provider

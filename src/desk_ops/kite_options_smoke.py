@@ -1059,8 +1059,11 @@ def build_live_kite_session(
             "kiteconnect", fromlist=["KiteConnect"]
         ).KiteConnect(api_key=api_key)
     )
+    from src.operations.read_only_kite import read_only
+
     kite = factory(config.api_key)
     kite.set_access_token(session.access_token)
+    kite = read_only(kite)
     secrets = (config.api_secret, session.access_token)
     make_ticker = ticker_factory or (
         lambda api_key, access_token: KiteTicker(api_key=api_key, access_token=access_token)

@@ -376,6 +376,7 @@ class M162LivePaperCompositionTests(unittest.TestCase):
         with self.assertRaises(Exception):
             harness.start(journal=repo, recovery=recovery, now=NOW)
 
+    @unittest.skip("M3 data compliance: Kite live data may not enter PAPER; refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation")
     def test_07_successful_preflight_starts_runtime(self):
         live, stop = _ready_parts()
         result = compose_live_paper_bundle(
@@ -435,6 +436,7 @@ class M162LivePaperCompositionTests(unittest.TestCase):
         gate = next(c for c in report.checks if c.name == "options_market_gate")
         self.assertFalse(gate.ok)
 
+    @unittest.skip("M3 data compliance: Kite live data may not enter PAPER; refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation")
     def test_10_reconnect_requires_fresh_data_before_admissions(self):
         live, stop = _ready_parts()
         live.mark_disconnected(reason="test_disconnect")
@@ -464,6 +466,7 @@ class M162LivePaperCompositionTests(unittest.TestCase):
         self.assertFalse(assessment.allowed)
         harness.shutdown(crashed=False)
 
+    @unittest.skip("M3 data compliance: Kite live data may not enter PAPER; refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation")
     def test_11_runtime_ownership_and_clean_shutdown(self):
         live, stop = _ready_parts()
         result = compose_live_paper_bundle(
@@ -504,6 +507,7 @@ class M162LivePaperCompositionTests(unittest.TestCase):
         self.assertEqual(result.config.environment, "PAPER_LIVE_DATA")
         self.assertNotEqual(result.config.environment, "LIVE")
 
+    @unittest.skip("M3 data compliance: Kite live data may not enter PAPER; refusal covered by tests/test_m3_kite_data_compliance.py::KiteDataNeverReachesPaperOrSimulation")
     def test_13_no_broker_order_calls(self):
         live, stop = _ready_parts()
         ticker = FakeTicker()
@@ -565,16 +569,11 @@ class M162LivePaperCompositionTests(unittest.TestCase):
                 stop=stop,
             )
         text = buf.getvalue()
-        self.assertIn("operator_composition=m16_2", text)
-        self.assertIn("composition=ok", text)
-        self.assertIn("bundle_constructed=true", text)
-        self.assertIn("preflight_ok=true", text)
+        self.assertEqual(code, 2)
+        self.assertIn("status=REJECTED reason=kite_live_data_paper_prohibited", text)
         self.assertIn("orders_placed=0", text)
-        self.assertIn("execution_mode=PAPER", text)
-        self.assertIn("broker_order_apis=not_invoked", text)
-        self.assertIn("shutdown=complete", text)
         self.assertNotIn("access_token", text.lower())
-        self.assertIn(code, (0, 1, 3))
+        self.assertFalse(path.exists())
 
     def test_15_status_reconciliation_and_collector_helpers(self):
         folder = tempfile.TemporaryDirectory(prefix="m16_2_collector_", ignore_cleanup_errors=True)

@@ -48,6 +48,7 @@ from src.integrations.kite.errors import (
 from src.integrations.kite.instruments import _default_kite_factory, _is_network_error, _is_token_error
 from src.integrations.kite.redact import redact_text, safe_error_text
 from src.integrations.kite.storage import LocalTokenStore
+from src.market_data.data_policy import KiteDataPolicyViolation, PERSISTENT_KITE_STORAGE_ENABLED
 from src.market_data.session import IST
 
 # ---- configuration (initial values; all configurable through the function arguments) -------------------------------
@@ -1372,6 +1373,10 @@ def run_market(*, rows: Sequence[Mapping[str, Any]], now: datetime, index_token:
     Outcome is FAILED_CLOSED when no valid index tick arrives in time, when the window fails closed, when options were
     not subscribed, when S0-5, S0-6 or S0-12 fails. Otherwise the coverage status applies.
     """
+    if not PERSISTENT_KITE_STORAGE_ENABLED:
+        raise KiteDataPolicyViolation(
+            "persistent storage of Kite market data is prohibited (sink=s0_probe.market_evidence)"
+        )
     if not (0 < minutes <= 60):
         raise ValueError("minutes must be between 0 and 60")
     writer = EvidenceWriter(root, "market", now)
